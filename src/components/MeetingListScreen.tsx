@@ -1,6 +1,18 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronRight, HelpCircle, LogOut, Pencil, Plus, Settings, Trash2, X } from 'lucide-react';
+import {
+  ChevronRight,
+  HelpCircle,
+  LogOut,
+  MessageSquarePlus,
+  Pencil,
+  Plus,
+  Send,
+  Settings,
+  Trash2,
+  X,
+} from 'lucide-react';
+import type { FeedbackItem } from '../services/feedbackRepository';
 import type { NoticeContent } from '../services/noticeRepository';
 import type { Meeting, UserSession } from '../types/meeting';
 
@@ -8,26 +20,61 @@ interface MeetingListScreenProps {
   user: UserSession;
   meetings: Meeting[];
   notice: NoticeContent;
+  feedbacks: FeedbackItem[];
   loading: boolean;
   onSelectMeeting: (meeting: Meeting) => void;
   onCreateMeeting: () => void;
   onEditMeeting: (meeting: Meeting) => void;
   onDeleteMeeting: (meetingId: string) => Promise<void>;
   onSaveNotice: (content: NoticeContent) => Promise<void>;
+  onSubmitFeedback: (message: string) => Promise<void>;
+  onDeleteFeedback: (feedbackId: string) => Promise<void>;
   onOpenSettings: () => void;
   onLogout: () => void;
+}
+
+function formatFeedbackTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  const month = date.getMonth() + 1;
+  const day = date.getDate();
+  const hours = String(date.getHours()).padStart(2, '0');
+  const mins = String(date.getMinutes()).padStart(2, '0');
+  return `${month}/${day} ${hours}:${mins}`;
+}
+
+const FEEDBACK_SEEN_AT_KEY = 'vico_when_we_meet_feedback_seen_at_v1';
+
+function readFeedbackSeenAt(): number {
+  try {
+    const raw = window.localStorage.getItem(FEEDBACK_SEEN_AT_KEY);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function writeFeedbackSeenAt(ts: number): void {
+  try {
+    window.localStorage.setItem(FEEDBACK_SEEN_AT_KEY, String(ts));
+  } catch {
+    // ignore storage errors
+  }
 }
 
 export function MeetingListScreen({
   user,
   meetings,
   notice,
+  feedbacks,
   loading,
   onSelectMeeting,
   onCreateMeeting,
   onEditMeeting,
   onDeleteMeeting,
   onSaveNotice,
+  onSubmitFeedback,
+  onDeleteFeedback,
   onOpenSettings,
   onLogout,
 }: MeetingListScreenProps) {
@@ -39,10 +86,35 @@ export function MeetingListScreen({
   const [savingNotice, setSavingNotice] = useState(false);
   const [noticeError, setNoticeError] = useState<string | null>(null);
 
+  const [feedbackFormOpen, setFeedbackFormOpen] = useState(false);
+  const [feedbackDraft, setFeedbackDraft] = useState('');
+  const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [feedbackError, setFeedbackError] = useState<string | null>(null);
+  const [feedbackSent, setFeedbackSent] = useState(false);
+  const [feedbackSeenAt, setFeedbackSeenAt] = useState<number>(() => readFeedbackSeenAt());
+
+  const unreadFeedbackCount = user.isLeader
+    ? feedbacks.filter((item) => item.createdAt > feedbackSeenAt).length
+    : 0;
+
+  const markFeedbacksSeen = () => {
+    const latestCreatedAt = feedbacks.reduce((max, item) => Math.max(max, item.createdAt), 0);
+    const seenAt = Math.max(Date.now(), latestCreatedAt);
+    setFeedbackSeenAt(seenAt);
+    writeFeedbackSeenAt(seenAt);
+  };
+
   const openNotice = () => {
     setNoticeTitleDraft(notice.title);
     setNoticeDraft(notice.text);
     setNoticeError(null);
+    setFeedbackFormOpen(false);
+    setFeedbackDraft('');
+    setFeedbackError(null);
+    setFeedbackSent(false);
+    if (user.isLeader) {
+      markFeedbacksSeen();
+    }
     setNoticeOpen(true);
   };
 
@@ -56,6 +128,26 @@ export function MeetingListScreen({
       setNoticeError('저장 중 문제가 발생했어요. 다시 시도해주세요.');
     } finally {
       setSavingNotice(false);
+    }
+  };
+
+  const handleSendFeedback = async () => {
+    const trimmed = feedbackDraft.trim();
+    if (!trimmed) {
+      setFeedbackError('보낼 의견을 입력해주세요.');
+      return;
+    }
+    try {
+      setSendingFeedback(true);
+      setFeedbackError(null);
+      await onSubmitFeedback(trimmed);
+      setFeedbackDraft('');
+      setFeedbackFormOpen(false);
+      setFeedbackSent(true);
+    } catch {
+      setFeedbackError('전송 중 문제가 발생했어요. 다시 시도해주세요.');
+    } finally {
+      setSendingFeedback(false);
     }
   };
 
@@ -90,9 +182,14 @@ export function MeetingListScreen({
             type="button"
             onClick={openNotice}
             aria-label="안내 멘트 보기"
-            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#EFECE6] hover:text-[#191918] active:scale-95"
+            className="relative flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#EFECE6] hover:text-[#191918] active:scale-95"
           >
             <HelpCircle className="h-4.5 w-4.5" />
+            {user.isLeader && unreadFeedbackCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF5A36] px-1 text-[0.62rem] font-bold text-white">
+                {unreadFeedbackCount}
+              </span>
+            )}
           </button>
         </div>
 
@@ -270,11 +367,119 @@ export function MeetingListScreen({
                   >
                     {savingNotice ? '저장 중...' : '저장'}
                   </button>
+
+                  {/* 참여자들이 보낸 의견 목록 */}
+                  <div className="border-t border-[#EFECE6] pt-3">
+                    <div className="flex items-center justify-between pb-2">
+                      <span className="text-[0.8rem] font-bold text-[#191918]">
+                        받은 의견{' '}
+                        <span className="text-[#FF5A36] tabular-nums">{feedbacks.length}</span>
+                      </span>
+                    </div>
+                    {feedbacks.length === 0 ? (
+                      <p className="rounded-xl bg-[#FAFAF8] py-3 text-center text-[0.8rem] text-[#9A968E]">
+                        아직 도착한 의견이 없어요.
+                      </p>
+                    ) : (
+                      <div className="max-h-44 space-y-2 overflow-y-auto pr-0.5">
+                        {feedbacks.map((item) => (
+                          <div
+                            key={item.id}
+                            className="rounded-xl border border-[#ECE8E1] bg-[#FAFAF8] p-2.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[0.78rem] font-bold text-[#191918]">
+                                  {item.author}
+                                </span>
+                                <span className="text-[0.7rem] text-[#9A968E] tabular-nums">
+                                  {formatFeedbackTime(item.createdAt)}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => onDeleteFeedback(item.id)}
+                                aria-label="의견 삭제"
+                                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[#9A968E] transition hover:bg-[#FDECEC] hover:text-[#E5484D]"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                            <p className="mt-1 whitespace-pre-wrap text-[0.83rem] leading-snug text-[#4A4843]">
+                              {item.message}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 </div>
               ) : (
-                <p className="whitespace-pre-wrap text-[0.9rem] leading-relaxed text-[#4A4843]">
-                  {notice.text.trim() ? notice.text : '아직 남겨진 멘트가 없어요.'}
-                </p>
+                <div className="space-y-3.5">
+                  <p className="whitespace-pre-wrap text-[0.9rem] leading-relaxed text-[#4A4843]">
+                    {notice.text.trim() ? notice.text : '아직 남겨진 멘트가 없어요.'}
+                  </p>
+
+                  {feedbackSent && (
+                    <p className="rounded-xl bg-[#DCFCE7] px-3 py-2 text-center text-[0.82rem] font-semibold text-[#166534]">
+                      의견을 보냈어요!
+                    </p>
+                  )}
+
+                  {feedbackFormOpen ? (
+                    <div className="space-y-2 border-t border-[#EFECE6] pt-3">
+                      <textarea
+                        rows={3}
+                        maxLength={200}
+                        value={feedbackDraft}
+                        onChange={(e) => {
+                          setFeedbackError(null);
+                          setFeedbackDraft(e.target.value);
+                        }}
+                        placeholder="의견이나 건의사항을 적어주세요"
+                        className="w-full resize-none rounded-xl border border-[#E2DED6] bg-[#FAFAF8] p-3 text-[0.88rem] leading-relaxed text-[#191918] outline-none transition placeholder:text-[#B5B0A8] focus:border-[#FF5A36] focus:bg-white"
+                      />
+                      {feedbackError && (
+                        <p role="alert" className="text-[0.8rem] font-medium text-[#E5484D]">
+                          {feedbackError}
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setFeedbackFormOpen(false);
+                            setFeedbackError(null);
+                          }}
+                          className="h-10 flex-1 cursor-pointer rounded-xl bg-[#F3F0EA] text-[0.86rem] font-semibold text-[#6B6963] transition hover:bg-[#E7E3DC]"
+                        >
+                          취소
+                        </button>
+                        <button
+                          type="button"
+                          disabled={sendingFeedback}
+                          onClick={handleSendFeedback}
+                          className="inline-flex h-10 flex-[2] cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#191918] text-[0.88rem] font-semibold text-white transition hover:bg-[#2c2c2a] active:scale-[0.98] disabled:opacity-60"
+                        >
+                          <Send className="h-3.5 w-3.5" />
+                          {sendingFeedback ? '보내는 중...' : '보내기'}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFeedbackSent(false);
+                        setFeedbackFormOpen(true);
+                      }}
+                      className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#191918] text-[0.9rem] font-semibold text-white transition hover:bg-[#2c2c2a] active:scale-[0.98]"
+                    >
+                      <MessageSquarePlus className="h-4 w-4" />
+                      의견 남기기
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           </div>,

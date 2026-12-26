@@ -1,25 +1,106 @@
-import { useRef, useState, type FormEvent } from 'react';
-import { Cake, Check, Plus, Users, X } from 'lucide-react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { Cake, Calendar, Check, ImagePlus, Plus, Sparkles, Users, X } from 'lucide-react';
 import { LEADER_NAME, isThreeCharacters, removeAllSpaces } from '../config/members';
 import {
   isValidBirthday,
   normalizeBirthday,
   type MemberDirectory,
 } from '../services/memberRepository';
+import type { MainIconType, SiteSettings } from '../services/siteSettingsRepository';
+import { DanmujiIcon } from './DanmujiIcon';
 
 interface SettingsModalProps {
   isOpen: boolean;
   directory: MemberDirectory;
+  siteSettings: SiteSettings;
   onClose: () => void;
   onSaveDirectory: (next: MemberDirectory) => Promise<void>;
+  onSaveSiteSettings: (next: SiteSettings) => Promise<void>;
+}
+
+/**
+ * 업로드한 이미지를 Firestore 저장용 작은 정사각 이미지(최대 240px)로 변환합니다.
+ */
+function resizeImageToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('이미지를 읽지 못했습니다.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('올바른 이미지 파일이 아닙니다.'));
+      img.onload = () => {
+        const size = 240;
+        const canvas = document.createElement('canvas');
+        canvas.width = size;
+        canvas.height = size;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('이미지 처리에 실패했습니다.'));
+          return;
+        }
+        const minSide = Math.min(img.width, img.height);
+        const sx = (img.width - minSide) / 2;
+        const sy = (img.height - minSide) / 2;
+        ctx.drawImage(img, sx, sy, minSide, minSide, 0, 0, size, size);
+        resolve(canvas.toDataURL('image/webp', 0.85));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+/**
+ * 배경 이미지를 비율을 유지한 채 최대 720px로 축소해 Firestore 용량 제한을 지킵니다.
+ */
+function resizeBackgroundToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('이미지를 읽지 못했습니다.'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('올바른 이미지 파일이 아닙니다.'));
+      img.onload = () => {
+        const maxSide = 720;
+        const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+        const width = Math.max(1, Math.round(img.width * scale));
+        const height = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          reject(new Error('이미지 처리에 실패했습니다.'));
+          return;
+        }
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/webp', 0.78));
+      };
+      img.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
 }
 
 export function SettingsModal({
   isOpen,
   directory,
+  siteSettings,
   onClose,
   onSaveDirectory,
+  onSaveSiteSettings,
 }: SettingsModalProps) {
+  const [siteTitleDraft, setSiteTitleDraft] = useState(siteSettings.title);
+  const [siteSubtitleDraft, setSiteSubtitleDraft] = useState(siteSettings.subtitle);
+  const [siteIconDraft, setSiteIconDraft] = useState<MainIconType>(siteSettings.iconType);
+  const [siteCustomImageDraft, setSiteCustomImageDraft] = useState(siteSettings.customImage);
+  const [siteBgImageDraft, setSiteBgImageDraft] = useState(siteSettings.backgroundImage);
+  const [savingSite, setSavingSite] = useState(false);
+  const [savedSiteNotice, setSavedSiteNotice] = useState(false);
+  const [siteError, setSiteError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgFileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [nameInput, setNameInput] = useState('');
   const [newBirthdayInput, setNewBirthdayInput] = useState('');
   const [birthdayDrafts, setBirthdayDrafts] = useState<Record<string, string>>({});
@@ -28,7 +109,76 @@ export function SettingsModal({
   const [saving, setSaving] = useState(false);
   const isComposingRef = useRef(false);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    setSiteTitleDraft(siteSettings.title);
+    setSiteSubtitleDraft(siteSettings.subtitle);
+    setSiteIconDraft(siteSettings.iconType);
+    setSiteCustomImageDraft(siteSettings.customImage);
+    setSiteBgImageDraft(siteSettings.backgroundImage);
+    setSiteError(null);
+    setSavedSiteNotice(false);
+  }, [isOpen, siteSettings]);
+
   if (!isOpen) return null;
+
+  const handleImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      setSiteError(null);
+      const dataUrl = await resizeImageToDataUrl(file);
+      setSiteCustomImageDraft(dataUrl);
+      setSiteIconDraft('custom');
+    } catch (err) {
+      setSiteError(err instanceof Error ? err.message : '이미지 업로드에 실패했어요.');
+    }
+  };
+
+  const handleBgImageUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    try {
+      setSiteError(null);
+      const dataUrl = await resizeBackgroundToDataUrl(file);
+      setSiteBgImageDraft(dataUrl);
+    } catch (err) {
+      setSiteError(err instanceof Error ? err.message : '배경 사진 업로드에 실패했어요.');
+    }
+  };
+
+  const handleSaveSite = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedTitle = siteTitleDraft.trim();
+    if (!trimmedTitle) {
+      setSiteError('메인 제목을 입력해주세요.');
+      return;
+    }
+
+    try {
+      setSavingSite(true);
+      setSiteError(null);
+      await onSaveSiteSettings({
+        title: trimmedTitle,
+        subtitle: siteSubtitleDraft.trim(),
+        iconType: siteIconDraft,
+        customImage: siteCustomImageDraft,
+        backgroundImage: siteBgImageDraft,
+      });
+      setSavedSiteNotice(true);
+      window.setTimeout(() => {
+        setSavedSiteNotice(false);
+      }, 1500);
+    } catch {
+      setSiteError('메인 설정 저장 중 문제가 발생했어요.');
+    } finally {
+      setSavingSite(false);
+    }
+  };
 
   const { names: allowedMembers, birthdays } = directory;
 
@@ -172,6 +322,243 @@ export function SettingsModal({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* 메인 화면 설정 (제목 & 대표 그림) */}
+        <section className="mb-4 rounded-[22px] border border-[#E7E3DC] bg-white p-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="h-4.5 w-4.5 text-[#FF5A36]" />
+            <h4 className="text-[0.98rem] font-bold text-[#191918]">
+              메인 화면 설정
+            </h4>
+          </div>
+
+          <form onSubmit={handleSaveSite} className="mt-3 space-y-3.5">
+            <div>
+              <label className="block pb-1.5 text-[0.78rem] font-semibold text-[#6B6963]">
+                메인 제목
+              </label>
+              <input
+                type="text"
+                maxLength={24}
+                value={siteTitleDraft}
+                onChange={(e) => {
+                  setSiteError(null);
+                  setSiteTitleDraft(e.target.value);
+                }}
+                placeholder="단무지 모임"
+                className="h-11 w-full rounded-xl border border-[#E2DED6] bg-[#FAFAF8] px-3 text-[0.94rem] font-semibold text-[#191918] outline-none transition placeholder:font-normal placeholder:text-[#B5B0A8] focus:border-[#FF5A36] focus:bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="block pb-1.5 text-[0.78rem] font-semibold text-[#6B6963]">
+                한 줄 소개
+              </label>
+              <input
+                type="text"
+                maxLength={40}
+                value={siteSubtitleDraft}
+                onChange={(e) => {
+                  setSiteError(null);
+                  setSiteSubtitleDraft(e.target.value);
+                }}
+                placeholder="비워두면 표시되지 않아요"
+                className="h-11 w-full rounded-xl border border-[#E2DED6] bg-[#FAFAF8] px-3 text-[0.9rem] font-medium text-[#191918] outline-none transition placeholder:font-normal placeholder:text-[#B5B0A8] focus:border-[#FF5A36] focus:bg-white"
+              />
+            </div>
+
+            <div>
+              <span className="block pb-1.5 text-[0.78rem] font-semibold text-[#6B6963]">
+                메인 그림
+              </span>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSiteIconDraft('danmuji')}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border py-2.5 text-[0.78rem] font-semibold transition active:scale-95 ${
+                    siteIconDraft === 'danmuji'
+                      ? 'border-[#FF5A36] bg-[#FFF8D6] text-[#191918]'
+                      : 'border-[#E7E3DC] bg-[#FAFAF8] text-[#6B6963] hover:bg-[#F3F0EA]'
+                  }`}
+                >
+                  <DanmujiIcon className="h-7 w-7" />
+                  단무지
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setSiteIconDraft('calendar')}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border py-2.5 text-[0.78rem] font-semibold transition active:scale-95 ${
+                    siteIconDraft === 'calendar'
+                      ? 'border-[#FF5A36] bg-[#FFF0EC] text-[#FF5A36]'
+                      : 'border-[#E7E3DC] bg-[#FAFAF8] text-[#6B6963] hover:bg-[#F3F0EA]'
+                  }`}
+                >
+                  <Calendar className="h-6 w-6" />
+                  캘린더
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  className={`flex cursor-pointer flex-col items-center justify-center gap-1.5 rounded-xl border py-2.5 text-[0.78rem] font-semibold transition active:scale-95 ${
+                    siteIconDraft === 'custom' && siteCustomImageDraft
+                      ? 'border-[#FF5A36] bg-[#FFF0EC] text-[#191918]'
+                      : 'border-[#E7E3DC] bg-[#FAFAF8] text-[#6B6963] hover:bg-[#F3F0EA]'
+                  }`}
+                >
+                  {siteCustomImageDraft ? (
+                    <img
+                      src={siteCustomImageDraft}
+                      alt="업로드된 이미지"
+                      className="h-6 w-6 rounded-md object-cover"
+                    />
+                  ) : (
+                    <ImagePlus className="h-6 w-6" />
+                  )}
+                  사진 올리기
+                </button>
+              </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleImageUpload}
+                className="hidden"
+              />
+            </div>
+
+            <div>
+              <span className="block pb-1.5 text-[0.78rem] font-semibold text-[#6B6963]">
+                배경 사진 (은은하게 표시)
+              </span>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => bgFileInputRef.current?.click()}
+                  className="inline-flex h-10 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[#E7E3DC] bg-[#FAFAF8] px-3 text-[0.82rem] font-semibold text-[#191918] transition hover:bg-[#F3F0EA] active:scale-95"
+                >
+                  <ImagePlus className="h-4 w-4 text-[#FF5A36]" />
+                  {siteBgImageDraft ? '배경 사진 변경' : '배경 사진 올리기'}
+                </button>
+                {siteBgImageDraft && (
+                  <button
+                    type="button"
+                    onClick={() => setSiteBgImageDraft('')}
+                    className="h-10 cursor-pointer rounded-xl bg-[#FDECEC] px-3 text-[0.8rem] font-semibold text-[#E5484D] transition hover:bg-[#FAD4D4] active:scale-95"
+                  >
+                    지우기
+                  </button>
+                )}
+              </div>
+              <input
+                ref={bgFileInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleBgImageUpload}
+                className="hidden"
+              />
+            </div>
+
+            {siteError && (
+              <p role="alert" className="text-[0.82rem] font-medium text-[#E5484D]">
+                {siteError}
+              </p>
+            )}
+
+            {/* 메인 화면 실시간 미리보기 */}
+            <div className="rounded-2xl border border-[#ECE8E1] bg-[#FAFAF8] p-4">
+              <div className="flex items-center justify-between pb-2.5">
+                <span className="text-[0.74rem] font-semibold text-[#8A867E]">
+                  미리보기
+                </span>
+                <span className="text-[0.7rem] text-[#A39E95]">첫 화면 반영</span>
+              </div>
+              <div className="relative flex flex-col items-center overflow-hidden rounded-xl border border-[#ECE8E1] bg-white px-4 py-5 text-center shadow-[0_2px_8px_rgba(25,25,24,0.03)]">
+                {siteBgImageDraft && (
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                    <img
+                      src={siteBgImageDraft}
+                      alt=""
+                      className="h-full w-full object-cover opacity-30"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-b from-[#FAFAF8]/75 via-[#FAFAF8]/50 to-[#FAFAF8]/85" />
+                  </div>
+                )}
+                <div className="relative flex flex-col items-center">
+                {siteIconDraft === 'custom' && siteCustomImageDraft ? (
+                  <div className="mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-[18px] border border-[#E7E3DC] bg-white shadow-[0_4px_12px_rgba(25,25,24,0.08)]">
+                    <img
+                      src={siteCustomImageDraft}
+                      alt="미리보기 아이콘"
+                      className="h-full w-full object-cover"
+                    />
+                  </div>
+                ) : siteIconDraft === 'calendar' ? (
+                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-[16px] border border-[#FFDCD3] bg-[#FFF0EC] text-[#FF5A36]">
+                    <Calendar className="h-6 w-6 stroke-[2.2]" />
+                  </div>
+                ) : (
+                  <div className="mb-3 flex h-14 w-14 -rotate-3 items-center justify-center rounded-[18px] border border-[#F5E59C] bg-[#FFF8D6] shadow-[0_4px_12px_rgba(235,188,24,0.16)]">
+                    <DanmujiIcon className="h-9 w-9 rotate-3" />
+                  </div>
+                )}
+
+                <p className="text-[1.2rem] leading-tight font-extrabold tracking-[-0.03em] text-[#191918]">
+                  {siteTitleDraft.trim() || '단무지 모임'}
+                </p>
+                {siteSubtitleDraft.trim() && (
+                  <p className="mt-1 text-[0.76rem] font-medium text-[#7A766E]">
+                    {siteSubtitleDraft.trim()}
+                  </p>
+                )}
+
+                <div className="mt-3 inline-flex items-center gap-1 rounded-xl border border-[#ECE8E1] bg-[#FAFAF8] px-2 py-1.5">
+                  {[
+                    { label: '목', day: '14', active: false },
+                    { label: '금', day: '15', active: true },
+                    { label: '토', day: '16', active: true },
+                    { label: '일', day: '17', active: false },
+                  ].map((d) => (
+                    <div
+                      key={d.day}
+                      className={`flex w-6 flex-col items-center rounded-md py-0.5 ${
+                        d.active
+                          ? 'bg-[#DCFCE7] text-[#166534]'
+                          : 'bg-white text-[#9A968E]'
+                      }`}
+                    >
+                      <span className="text-[0.52rem] font-semibold">{d.label}</span>
+                      <span className="text-[0.65rem] font-bold tabular-nums">{d.day}</span>
+                    </div>
+                  ))}
+                </div>
+                </div>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={savingSite}
+              className={`flex h-10 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl text-[0.88rem] font-semibold transition active:scale-[0.98] disabled:opacity-60 ${
+                savedSiteNotice
+                  ? 'bg-[#DCFCE7] text-[#166534]'
+                  : 'bg-[#191918] text-white hover:bg-[#2c2c2a]'
+              }`}
+            >
+              {savedSiteNotice ? (
+                <>
+                  <Check className="h-4 w-4" />
+                  저장됨
+                </>
+              ) : savingSite ? (
+                '저장 중...'
+              ) : (
+                '메인 설정 저장'
+              )}
+            </button>
+          </form>
+        </section>
 
         {/* 로그인 가능한 사람 + 생일 관리 */}
         <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4">

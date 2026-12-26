@@ -18,7 +18,19 @@ import {
   subscribeMemberDirectory,
   type MemberDirectory,
 } from './services/memberRepository';
+import {
+  deleteFeedback,
+  submitFeedback,
+  subscribeFeedbacks,
+  type FeedbackItem,
+} from './services/feedbackRepository';
 import { saveNotice, subscribeNotice, type NoticeContent } from './services/noticeRepository';
+import {
+  DEFAULT_SITE_SETTINGS,
+  saveSiteSettings,
+  subscribeSiteSettings,
+  type SiteSettings,
+} from './services/siteSettingsRepository';
 import type { Meeting, MeetingInput, UserSession } from './types/meeting';
 
 type Screen = 'main' | 'login' | 'meetings' | 'calendar';
@@ -27,10 +39,13 @@ const SESSION_STORAGE_KEY = 'vico_when_we_meet_session_v1';
 
 function loadSavedSession(): UserSession | null {
   try {
-    const raw = window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    const raw =
+      window.localStorage.getItem(SESSION_STORAGE_KEY) ??
+      window.sessionStorage.getItem(SESSION_STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as UserSession;
     if (parsed && typeof parsed.name === 'string' && typeof parsed.isLeader === 'boolean') {
+      window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(parsed));
       return parsed;
     }
     return null;
@@ -49,6 +64,8 @@ export default function App() {
     birthdays: {},
   });
   const [notice, setNotice] = useState<NoticeContent>({ title: '', text: '' });
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
   const [loadingMeetings, setLoadingMeetings] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
@@ -83,23 +100,44 @@ export default function App() {
         setNotice(nextNotice);
       },
     });
+    const unsubscribeSiteSettings = subscribeSiteSettings({
+      onData: (nextSettings) => {
+        setSiteSettings(nextSettings);
+        document.title = nextSettings.title;
+      },
+    });
     return () => {
       unsubscribeMeetings();
       unsubscribeMembers();
       unsubscribeNotice();
+      unsubscribeSiteSettings();
     };
   }, []);
+
+  useEffect(() => {
+    if (!user?.isLeader) {
+      setFeedbacks([]);
+      return;
+    }
+    return subscribeFeedbacks({
+      onData: (items) => {
+        setFeedbacks(items);
+      },
+    });
+  }, [user?.isLeader]);
 
   const selectedMeeting = meetings.find((m) => m.id === selectedMeetingId) ?? null;
 
   const handleLoginSuccess = (session: UserSession) => {
     setUser(session);
-    window.sessionStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     setScreen('meetings');
   };
 
   const handleLogout = () => {
     setUser(null);
+    window.localStorage.removeItem(SESSION_STORAGE_KEY);
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
     setSelectedMeetingId(null);
     setScreen('main');
@@ -141,7 +179,12 @@ export default function App() {
           </div>
         )}
 
-        {screen === 'main' && <MainScreen onClickLogin={() => setScreen('login')} />}
+        {screen === 'main' && (
+          <MainScreen
+            siteSettings={siteSettings}
+            onClickLogin={() => setScreen('login')}
+          />
+        )}
 
         {screen === 'login' && (
           <LoginScreen
@@ -156,6 +199,7 @@ export default function App() {
             user={user}
             meetings={meetings}
             notice={notice}
+            feedbacks={feedbacks}
             loading={loadingMeetings}
             onSelectMeeting={(meeting) => {
               setSelectedMeetingId(meeting.id);
@@ -165,6 +209,8 @@ export default function App() {
             onEditMeeting={openEditModal}
             onDeleteMeeting={handleDeleteMeeting}
             onSaveNotice={saveNotice}
+            onSubmitFeedback={(message) => submitFeedback(user.name, message)}
+            onDeleteFeedback={deleteFeedback}
             onOpenSettings={() => setSettingsOpen(true)}
             onLogout={handleLogout}
           />
@@ -188,6 +234,7 @@ export default function App() {
             user={user}
             meetings={meetings}
             notice={notice}
+            feedbacks={feedbacks}
             loading={loadingMeetings}
             onSelectMeeting={(meeting) => {
               setSelectedMeetingId(meeting.id);
@@ -197,6 +244,8 @@ export default function App() {
             onEditMeeting={openEditModal}
             onDeleteMeeting={handleDeleteMeeting}
             onSaveNotice={saveNotice}
+            onSubmitFeedback={(message) => submitFeedback(user.name, message)}
+            onDeleteFeedback={deleteFeedback}
             onOpenSettings={() => setSettingsOpen(true)}
             onLogout={handleLogout}
           />
@@ -212,12 +261,14 @@ export default function App() {
         onDelete={handleDeleteMeeting}
       />
 
-      {/* 대표자 전용 설정 모달 (로그인 가능한 사람 및 생일 관리) */}
+      {/* 대표자 전용 설정 모달 (메인 화면, 로그인 가능한 사람 및 생일 관리) */}
       <SettingsModal
         isOpen={settingsOpen}
         directory={directory}
+        siteSettings={siteSettings}
         onClose={() => setSettingsOpen(false)}
         onSaveDirectory={saveMemberDirectory}
+        onSaveSiteSettings={saveSiteSettings}
       />
     </div>
   );
