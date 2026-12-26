@@ -1,0 +1,172 @@
+import { useState } from 'react';
+import { ChevronRight, LogOut, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
+import type { Meeting, UserSession } from '../types/meeting';
+
+interface MeetingListScreenProps {
+  user: UserSession;
+  meetings: Meeting[];
+  loading: boolean;
+  onSelectMeeting: (meeting: Meeting) => void;
+  onCreateMeeting: () => void;
+  onEditMeeting: (meeting: Meeting) => void;
+  onDeleteMeeting: (meetingId: string) => Promise<void>;
+  onOpenSettings: () => void;
+  onLogout: () => void;
+}
+
+export function MeetingListScreen({
+  user,
+  meetings,
+  loading,
+  onSelectMeeting,
+  onCreateMeeting,
+  onEditMeeting,
+  onDeleteMeeting,
+  onOpenSettings,
+  onLogout,
+}: MeetingListScreenProps) {
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDeleteClick = async (meetingId: string) => {
+    if (confirmDeleteId !== meetingId) {
+      setConfirmDeleteId(meetingId);
+      return;
+    }
+    try {
+      setDeletingId(meetingId);
+      await onDeleteMeeting(meetingId);
+    } finally {
+      setDeletingId(null);
+      setConfirmDeleteId(null);
+    }
+  };
+
+  return (
+    <div className="animate-screen-in flex min-h-[100svh] flex-col bg-[#FAFAF8]">
+      {/* 상단 고정 헤더 */}
+      <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-[#ECE8E1] bg-[#FAFAF8]/95 px-4 backdrop-blur-sm">
+        <div className="flex items-center gap-2">
+          <span className="text-[1.05rem] font-bold tracking-[-0.02em] text-[#191918]">
+            {user.name}님
+          </span>
+          {user.isLeader && (
+            <span className="rounded-full bg-[#FFF0EC] px-2 py-0.5 text-[0.72rem] font-bold text-[#FF5A36]">
+              대표자
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-1">
+          {user.isLeader && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[0.82rem] font-semibold text-[#191918] transition hover:bg-[#EFECE6]"
+            >
+              <Settings className="h-3.5 w-3.5" />
+              설정
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[0.82rem] font-medium text-[#6B6963] transition hover:bg-[#EFECE6] hover:text-[#191918]"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            나가기
+          </button>
+        </div>
+      </header>
+
+      {/* 만남 칸 목록 (한 칸당 세로 화면의 약 1/3 크기) */}
+      <main className="flex flex-1 flex-col gap-3.5 p-4 pb-[max(6rem,env(safe-area-inset-bottom))]">
+        {loading ? (
+          <div className="flex flex-1 items-center justify-center text-[0.95rem] text-[#8A867E]">
+            불러오는 중...
+          </div>
+        ) : meetings.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-dashed border-[#DDD8CF] bg-white/70 px-6 py-16 text-center">
+            <p className="text-[1.05rem] font-semibold text-[#191918]">
+              아직 등록된 만남이 없어요
+            </p>
+            <p className="mt-1.5 text-[0.9rem] text-[#6B6963]">
+              {user.isLeader
+                ? '아래 버튼을 눌러 첫 만남과 캘린더 달을 설정해보세요.'
+                : '대표자가 만남을 설정하면 여기에 표시돼요.'}
+            </p>
+          </div>
+        ) : (
+          meetings.map((meeting) => (
+            <div
+              key={meeting.id}
+              className="group relative h-[30svh] min-h-[180px] max-h-[260px] w-full"
+            >
+              <button
+                type="button"
+                onClick={() => onSelectMeeting(meeting)}
+                className="flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-[26px] border border-[#E7E3DC] bg-white px-6 text-center shadow-[0_2px_10px_rgba(25,25,24,0.04)] transition active:scale-[0.985] hover:border-[#D4CEC3] hover:shadow-[0_6px_20px_rgba(25,25,24,0.07)]"
+              >
+                <span className="line-clamp-2 text-[1.65rem] leading-[1.28] font-extrabold tracking-[-0.025em] text-[#191918]">
+                  {meeting.title}
+                </span>
+                <span className="mt-3 inline-flex items-center gap-0.5 text-[0.88rem] font-medium text-[#8A867E] transition group-hover:text-[#FF5A36]">
+                  캘린더 보기
+                  <ChevronRight className="h-4 w-4" />
+                </span>
+              </button>
+
+              {user.isLeader && (
+                <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDeleteId(null);
+                      onEditMeeting(meeting);
+                    }}
+                    aria-label={`${meeting.title} 설정`}
+                    className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#F4F1EB] text-[#6B6963] transition hover:bg-[#191918] hover:text-white active:scale-95"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingId === meeting.id}
+                    onClick={() => handleDeleteClick(meeting.id)}
+                    aria-label={
+                      confirmDeleteId === meeting.id
+                        ? `${meeting.title} 삭제 확인`
+                        : `${meeting.title} 삭제`
+                    }
+                    className={`flex h-9 cursor-pointer items-center justify-center rounded-full transition active:scale-95 disabled:opacity-60 ${
+                      confirmDeleteId === meeting.id
+                        ? 'gap-1 bg-[#E5484D] px-3 text-[0.76rem] font-semibold text-white'
+                        : 'w-9 bg-[#F4F1EB] text-[#E5484D] hover:bg-[#FDECEC]'
+                    }`}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    {confirmDeleteId === meeting.id && '삭제'}
+                  </button>
+                </div>
+              )}
+            </div>
+          ))
+        )}
+      </main>
+
+      {/* 대표자 전용 만남 추가 버튼 */}
+      {user.isLeader && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 mx-auto max-w-[430px] px-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={onCreateMeeting}
+            className="pointer-events-auto flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#191918] text-[1rem] font-semibold text-white shadow-[0_8px_24px_rgba(25,25,24,0.2)] transition hover:bg-[#2c2c2a] active:scale-[0.98]"
+          >
+            <Plus className="h-5 w-5" />
+            만남 추가
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

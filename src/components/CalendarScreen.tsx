@@ -1,0 +1,609 @@
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { ArrowLeft, CalendarCog, Check, Pencil, X } from 'lucide-react';
+import type { Meeting, UserSession, YearMonth } from '../types/meeting';
+import {
+  WEEKDAYS_KO,
+  formatDateRangeKo,
+  formatFullDateKo,
+  formatMonthLabel,
+  formatShortMonthLabel,
+  getMonthCalendarCells,
+  getTodayDateStr,
+  groupConsecutiveDates,
+  sortMonths,
+} from '../utils/dateUtils';
+
+interface CalendarScreenProps {
+  user: UserSession;
+  meeting: Meeting;
+  allowedMembers: string[];
+  onBack: () => void;
+  onEditMeeting: () => void;
+  onSaveAvailability: (dates: string[]) => Promise<void>;
+}
+
+type ViewMode = 'select' | 'result';
+
+export function CalendarScreen({
+  user,
+  meeting,
+  allowedMembers,
+  onBack,
+  onEditMeeting,
+  onSaveAvailability,
+}: CalendarScreenProps) {
+  const months = useMemo(() => sortMonths(meeting.months), [meeting.months]);
+  const [activeMonth, setActiveMonth] = useState<'all' | YearMonth>('all');
+  const [mode, setMode] = useState<ViewMode>('select');
+  const [selectedDates, setSelectedDates] = useState<Set<string>>(
+    () => new Set(meeting.availability[user.name] ?? [])
+  );
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [focusedDate, setFocusedDate] = useState<string | null>(null);
+  const [sheetEntered, setSheetEntered] = useState(false);
+  const [sheetDragY, setSheetDragY] = useState(0);
+  const [isDraggingSheet, setIsDraggingSheet] = useState(false);
+  const dragStartYRef = useRef<number | null>(null);
+  const dragStartTimeRef = useRef<number>(0);
+  const todayStr = getTodayDateStr();
+
+  useEffect(() => {
+    if (!focusedDate) {
+      setSheetEntered(false);
+      return;
+    }
+    const raf = window.requestAnimationFrame(() => {
+      setSheetEntered(true);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusedDate]);
+
+  const closeDateSheet = () => {
+    setSheetEntered(false);
+    setSheetDragY(0);
+    setIsDraggingSheet(false);
+    dragStartYRef.current = null;
+    window.setTimeout(() => {
+      setFocusedDate(null);
+    }, 180);
+  };
+
+  const handleSheetPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    dragStartYRef.current = e.clientY;
+    dragStartTimeRef.current = Date.now();
+    setIsDraggingSheet(true);
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleSheetPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null) return;
+    const deltaY = e.clientY - dragStartYRef.current;
+    setSheetDragY(deltaY > 0 ? deltaY : 0);
+  };
+
+  const handleSheetPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null) return;
+    const deltaY = e.clientY - dragStartYRef.current;
+    const elapsed = Math.max(1, Date.now() - dragStartTimeRef.current);
+    const velocity = deltaY / elapsed;
+
+    dragStartYRef.current = null;
+    setIsDraggingSheet(false);
+
+    // 일정 거리 이상 내리거나 빠르게 아래로 스와이프하면 닫기
+    if (deltaY > 85 || velocity > 0.55) {
+      closeDateSheet();
+    } else {
+      setSheetDragY(0);
+    }
+  };
+
+  // 다른 탭/기기에서 내 저장 날짜가 업데이트되거나 다른 만남으로 전환 시 동기화
+  useEffect(() => {
+    setSelectedDates(new Set(meeting.availability[user.name] ?? []));
+  }, [meeting.id, meeting.availability, user.name]);
+
+  const visibleMonths =
+    activeMonth === 'all' || !months.includes(activeMonth) ? months : [activeMonth];
+
+  // 참여한 멤버 목록 및 날짜별 가능한 멤버 매핑
+  const respondedMembers = useMemo(
+    () => Object.keys(meeting.availability),
+    [meeting.availability]
+  );
+
+  const pendingMembers = useMemo(
+    () => allowedMembers.filter((name) => !respondedMembers.includes(name)),
+    [allowedMembers, respondedMembers]
+  );
+
+  const allowedDateSet = useMemo(() => new Set(months), [months]);
+
+  const dateToMembers = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const member of respondedMembers) {
+      const dates = meeting.availability[member] ?? [];
+      for (const dateStr of dates) {
+        const ym = dateStr.slice(0, 7) as YearMonth;
+        if (!allowedDateSet.has(ym)) continue;
+        const list = map.get(dateStr) ?? [];
+        list.push(member);
+        map.set(dateStr, list);
+      }
+    }
+    return map;
+  }, [meeting.availability, respondedMembers, allowedDateSet]);
+
+  const allAvailableDates = useMemo(() => {
+    if (respondedMembers.length === 0) return [];
+    const list: string[] = [];
+    for (const [dateStr, members] of dateToMembers.entries()) {
+      if (members.length === respondedMembers.length) {
+        list.push(dateStr);
+      }
+    }
+    return list.sort();
+  }, [dateToMembers, respondedMembers.length]);
+
+  const allAvailableRanges = useMemo(
+    () => groupConsecutiveDates(allAvailableDates),
+    [allAvailableDates]
+  );
+
+  const toggleDate = (dateStr: string) => {
+    setSaveError(null);
+    setSelectedDates((prev) => {
+      const next = new Set(prev);
+      if (next.has(dateStr)) {
+        next.delete(dateStr);
+      } else {
+        next.add(dateStr);
+      }
+      return next;
+    });
+  };
+
+  const handleComplete = async () => {
+    try {
+      setSaving(true);
+      setSaveError(null);
+      await onSaveAvailability(Array.from(selectedDates).sort());
+      setFocusedDate(null);
+      setMode('result');
+    } catch {
+      setSaveError('저장 중 문제가 발생했어요. 다시 시도해주세요.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const focusedAvailable = focusedDate ? dateToMembers.get(focusedDate) ?? [] : [];
+  const focusedUnavailable = focusedDate
+    ? respondedMembers.filter((m) => !focusedAvailable.includes(m))
+    : [];
+
+  return (
+    <div className="animate-screen-in flex min-h-[100svh] flex-col bg-[#FAFAF8]">
+      {/* 상단 고정 헤더 */}
+      <header className="sticky top-0 z-10 border-b border-[#ECE8E1] bg-[#FAFAF8]/95 backdrop-blur-sm">
+        <div className="flex h-14 items-center justify-between px-3">
+          <div className="flex min-w-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="만남 목록으로 돌아가기"
+              className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#191918] transition hover:bg-[#EEEBE5] active:scale-95"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </button>
+            <h2 className="truncate text-[1.1rem] font-bold tracking-[-0.02em] text-[#191918]">
+              {meeting.title}
+            </h2>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            {mode === 'select' && respondedMembers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFocusedDate(null);
+                  setMode('result');
+                }}
+                className="cursor-pointer rounded-xl px-2.5 py-1.5 text-[0.82rem] font-semibold text-[#6B6963] transition hover:bg-[#EFECE6] hover:text-[#191918]"
+              >
+                현황
+              </button>
+            )}
+            {user.isLeader && (
+              <button
+                type="button"
+                onClick={onEditMeeting}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl px-2.5 py-1.5 text-[0.82rem] font-semibold text-[#FF5A36] transition hover:bg-[#FFF0EC]"
+              >
+                <CalendarCog className="h-4 w-4" />
+                달 설정
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* 설정된 달이 2개 이상일 때 빠른 이동 탭 */}
+        {months.length > 1 && (
+          <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-3">
+            <button
+              type="button"
+              onClick={() => setActiveMonth('all')}
+              className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
+                activeMonth === 'all'
+                  ? 'bg-[#191918] text-white'
+                  : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
+              }`}
+            >
+              전체
+            </button>
+            {months.map((ym) => (
+              <button
+                key={ym}
+                type="button"
+                onClick={() => setActiveMonth(ym)}
+                className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
+                  activeMonth === ym
+                    ? 'bg-[#FF5A36] text-white'
+                    : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
+                }`}
+              >
+                {formatShortMonthLabel(ym)}
+              </button>
+            ))}
+          </div>
+        )}
+      </header>
+
+      <main className="flex flex-1 flex-col gap-4 p-4 pb-[max(6.25rem,env(safe-area-inset-bottom))]">
+        {/* 모드별 안내 / 참여 현황 카드 */}
+        {mode === 'select' ? (
+          <div className="px-1">
+            <p className="text-[0.95rem] font-semibold text-[#191918]">
+              가능한 날짜를 눌러 선택해주세요
+            </p>
+          </div>
+        ) : (
+          <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
+            <div className="flex items-center justify-between">
+              <h3 className="text-[0.95rem] font-bold text-[#191918]">
+                참여 현황{' '}
+                <span className="text-[#FF5A36] tabular-nums">
+                  {respondedMembers.length}/{allowedMembers.length}
+                </span>
+              </h3>
+              <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-medium text-[#166534]">
+                <span className="h-2.5 w-2.5 rounded-full bg-[#DCFCE7] ring-1 ring-[#86EFAC]" />
+                모두 가능
+              </span>
+            </div>
+
+            <div className="mt-3 flex flex-wrap gap-1.5">
+              {respondedMembers.map((name) => (
+                <span
+                  key={name}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-1 text-[0.78rem] font-semibold text-[#166534]"
+                >
+                  <Check className="h-3 w-3 stroke-[2.5]" />
+                  {name}
+                </span>
+              ))}
+              {pendingMembers.map((name) => (
+                <span
+                  key={name}
+                  className="inline-flex items-center rounded-full bg-[#F3F0EA] px-2.5 py-1 text-[0.78rem] font-medium text-[#9A968E]"
+                >
+                  {name}
+                </span>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* 대표자가 설정한 달의 캘린더 */}
+        {visibleMonths.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-dashed border-[#DDD8CF] bg-white px-6 py-16 text-center">
+            <p className="text-[1rem] font-semibold text-[#191918]">
+              아직 설정된 달이 없어요
+            </p>
+            {user.isLeader && (
+              <button
+                type="button"
+                onClick={onEditMeeting}
+                className="mt-4 cursor-pointer rounded-xl bg-[#FF5A36] px-4 py-2.5 text-[0.9rem] font-semibold text-white"
+              >
+                달 설정하기
+              </button>
+            )}
+          </div>
+        ) : (
+          visibleMonths.map((ym) => {
+            const cells = getMonthCalendarCells(ym);
+            return (
+              <section
+                key={ym}
+                className="rounded-[24px] border border-[#E7E3DC] bg-white px-3.5 py-5 shadow-[0_2px_10px_rgba(25,25,24,0.03)]"
+              >
+                <h3 className="px-1.5 pb-4 text-[1.2rem] font-extrabold tracking-[-0.02em] text-[#191918]">
+                  {formatMonthLabel(ym)}
+                </h3>
+
+                {/* 요일 헤더 */}
+                <div className="grid grid-cols-7 pb-2 text-center">
+                  {WEEKDAYS_KO.map((label, idx) => (
+                    <div
+                      key={label}
+                      className={`text-[0.78rem] font-semibold ${
+                        idx === 0
+                          ? 'text-[#E5484D]'
+                          : idx === 6
+                            ? 'text-[#2F6FE4]'
+                            : 'text-[#8A867E]'
+                      }`}
+                    >
+                      {label}
+                    </div>
+                  ))}
+                </div>
+
+                {/* 날짜 그리드 */}
+                <div className="grid grid-cols-7 gap-y-1.5 text-center">
+                  {cells.map((cell) => {
+                    if (cell.day === null || cell.dateStr === null) {
+                      return <div key={cell.key} className="h-12" />;
+                    }
+                    const dateStr = cell.dateStr;
+                    const isToday = dateStr === todayStr;
+                    const defaultTextColor =
+                      cell.dayOfWeek === 0
+                        ? 'text-[#E5484D]'
+                        : cell.dayOfWeek === 6
+                          ? 'text-[#2F6FE4]'
+                          : 'text-[#191918]';
+
+                    if (mode === 'select') {
+                      const isSelected = selectedDates.has(dateStr);
+                      return (
+                        <div key={cell.key} className="flex h-12 items-center justify-center">
+                          <button
+                            type="button"
+                            onClick={() => toggleDate(dateStr)}
+                            className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-90 ${
+                              isSelected
+                                ? 'bg-[#FF5A36] font-bold text-white shadow-[0_2px_8px_rgba(255,90,54,0.3)]'
+                                : isToday
+                                  ? 'bg-[#FFF0EC] font-bold text-[#FF5A36] ring-1.5 ring-[#FF5A36]/50'
+                                  : `${defaultTextColor} hover:bg-[#F3F0EA]`
+                            }`}
+                          >
+                            {cell.day}
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    // 결과 보기 모드
+                    const availableMembers = dateToMembers.get(dateStr) ?? [];
+                    const count = availableMembers.length;
+                    const isAllAvailable =
+                      respondedMembers.length > 0 && count === respondedMembers.length;
+                    const isFocused = focusedDate === dateStr;
+
+                    return (
+                      <div key={cell.key} className="flex h-12 items-center justify-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setFocusedDate((prev) => (prev === dateStr ? null : dateStr))
+                          }
+                          className={`flex h-10.5 w-10.5 cursor-pointer flex-col items-center justify-center rounded-2xl text-[0.92rem] leading-none font-semibold tabular-nums transition active:scale-90 ${
+                            isAllAvailable
+                              ? 'bg-[#DCFCE7] font-bold text-[#166534]'
+                              : count > 0
+                                ? 'bg-[#F3F0EA] text-[#191918]'
+                                : `${defaultTextColor} hover:bg-[#F8F6F2]`
+                          } ${isFocused ? 'ring-2 ring-[#191918]' : ''}`}
+                        >
+                          <span>{cell.day}</span>
+                          {count > 0 && (
+                            <span
+                              className={`mt-0.5 text-[0.62rem] font-bold leading-none ${
+                                isAllAvailable ? 'text-[#15803D]' : 'text-[#7A756C]'
+                              }`}
+                            >
+                              {count}명
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })
+        )}
+
+        {/* 결과 보기: 모두 가능한 날 요약 (연속 날짜 범위 묶음) */}
+        {mode === 'result' && (
+          <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
+            <div className="flex items-center justify-between">
+              <h4 className="text-[0.95rem] font-bold text-[#191918]">
+                모두 가능한 날
+              </h4>
+              {respondedMembers.length === 1 && (
+                <span className="text-[0.74rem] text-[#8A867E]">
+                  현재 1명 참여 기준
+                </span>
+              )}
+            </div>
+
+            {allAvailableRanges.length === 0 ? (
+              <p className="mt-2.5 text-[0.88rem] text-[#8A867E]">
+                아직 모두 가능한 날이 없어요. 날짜를 눌러 누가 가능한지 확인해보세요.
+              </p>
+            ) : (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {allAvailableRanges.map((range) => {
+                  const isActive =
+                    focusedDate !== null &&
+                    focusedDate >= range.start &&
+                    focusedDate <= range.end;
+                  return (
+                    <button
+                      key={`${range.start}-${range.end}`}
+                      type="button"
+                      onClick={() => {
+                        setSheetDragY(0);
+                        setFocusedDate(range.start);
+                      }}
+                      className={`cursor-pointer rounded-full bg-[#DCFCE7] px-3 py-1.5 text-[0.84rem] font-semibold text-[#166534] transition active:scale-95 ${
+                        isActive ? 'ring-2 ring-[#166534]/50' : ''
+                      }`}
+                    >
+                      {formatDateRangeKo(range)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {saveError && (
+          <p role="alert" className="px-1 text-center text-[0.88rem] font-medium text-[#E5484D]">
+            {saveError}
+          </p>
+        )}
+      </main>
+
+      {/* 제일 하단 고정 액션 버튼 */}
+      {months.length > 0 && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 mx-auto max-w-[430px] bg-gradient-to-t from-[#FAFAF8] via-[#FAFAF8]/95 to-transparent px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+          {mode === 'select' ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleComplete}
+              className="pointer-events-auto h-14 w-full cursor-pointer rounded-2xl bg-[#191918] text-[1.02rem] font-semibold text-white shadow-[0_8px_24px_rgba(25,25,24,0.18)] transition hover:bg-[#2c2c2a] active:scale-[0.98] disabled:opacity-60"
+            >
+              {saving
+                ? '저장 중...'
+                : selectedDates.size > 0
+                  ? `완료 (${selectedDates.size}일 선택)`
+                  : '완료'}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                closeDateSheet();
+                setMode('select');
+              }}
+              className="pointer-events-auto flex h-14 w-full cursor-pointer items-center justify-center gap-2 rounded-2xl border border-[#191918] bg-white text-[1rem] font-semibold text-[#191918] shadow-[0_4px_16px_rgba(25,25,24,0.08)] transition hover:bg-[#F5F3EE] active:scale-[0.98]"
+            >
+              <Pencil className="h-4.5 w-4.5" />
+              내 날짜 수정하기
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* 결과 보기: 날짜 상세 바텀시트 (아래로 드래그해 닫기 지원) */}
+      {mode === 'result' && focusedDate && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[1px]"
+          onClick={closeDateSheet}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${formatFullDateKo(focusedDate)} 참여 상세`}
+            style={{
+              transform: sheetEntered ? `translateY(${sheetDragY}px)` : 'translateY(100%)',
+              transition: isDraggingSheet ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+            }}
+            className="w-full max-w-[430px] rounded-t-[28px] bg-white px-5 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-[0_-10px_36px_rgba(25,25,24,0.14)]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* 드래그 핸들 & 헤더 영역 */}
+            <div
+              onPointerDown={handleSheetPointerDown}
+              onPointerMove={handleSheetPointerMove}
+              onPointerUp={handleSheetPointerUp}
+              onPointerCancel={handleSheetPointerUp}
+              className="touch-none select-none pb-3"
+            >
+              <div className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-[#DDD8CF]" />
+              <div className="flex items-center justify-between">
+                <h4 className="text-[1.15rem] font-extrabold tracking-[-0.02em] text-[#191918]">
+                  {formatFullDateKo(focusedDate)}
+                </h4>
+                <button
+                  type="button"
+                  onClick={closeDateSheet}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  aria-label="닫기"
+                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6B6963] transition hover:bg-[#F2EFEA]"
+                >
+                  <X className="h-4.5 w-4.5" />
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-4 pt-1 text-[0.92rem]">
+              <div>
+                <div className="flex items-center gap-1.5 pb-2">
+                  <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+                  <span className="font-bold text-[#166534]">
+                    가능 ({focusedAvailable.length}명)
+                  </span>
+                </div>
+                {focusedAvailable.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {focusedAvailable.map((name) => (
+                      <span
+                        key={name}
+                        className="rounded-full bg-[#DCFCE7] px-3 py-1 text-[0.84rem] font-semibold text-[#166534]"
+                      >
+                        {name}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-[0.88rem] text-[#8A867E]">가능한 사람이 없어요.</p>
+                )}
+              </div>
+
+              {focusedUnavailable.length > 0 && (
+                <div>
+                  <div className="flex items-center gap-1.5 pb-2">
+                    <span className="h-2 w-2 rounded-full bg-[#C9C4BA]" />
+                    <span className="font-bold text-[#6B6963]">
+                      불가능 / 미선택 ({focusedUnavailable.length}명)
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {focusedUnavailable.map((name) => (
+                      <span
+                        key={name}
+                        className="rounded-full bg-[#F3F0EA] px-3 py-1 text-[0.84rem] font-medium text-[#6B6963]"
+                      >
+                        {name}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
