@@ -18,7 +18,7 @@ import {
   subscribeMemberDirectory,
   type MemberDirectory,
 } from './services/memberRepository';
-import { saveNotice, subscribeNotice } from './services/noticeRepository';
+import { saveNotice, subscribeNotice, type NoticeContent } from './services/noticeRepository';
 import type { Meeting, MeetingInput, UserSession } from './types/meeting';
 
 type Screen = 'main' | 'login' | 'meetings' | 'calendar';
@@ -48,7 +48,7 @@ export default function App() {
     names: [...ALLOWED_MEMBERS],
     birthdays: {},
   });
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState<NoticeContent>({ title: '', text: '' });
   const [loadingMeetings, setLoadingMeetings] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
@@ -79,8 +79,8 @@ export default function App() {
       },
     });
     const unsubscribeNotice = subscribeNotice({
-      onData: (text) => {
-        setNotice(text);
+      onData: (nextNotice) => {
+        setNotice(nextNotice);
       },
     });
     return () => {

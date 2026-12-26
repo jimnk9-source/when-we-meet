@@ -6,21 +6,38 @@ const LOCAL_CHANGE_EVENT = 'vico_when_we_meet_notice_changed';
 const FIRESTORE_COLLECTION = 'settings';
 const FIRESTORE_DOC_ID = 'notice';
 
-function readLocalNotice(): string {
+export interface NoticeContent {
+  title: string;
+  text: string;
+}
+
+const EMPTY_NOTICE: NoticeContent = { title: '', text: '' };
+
+function readLocalNotice(): NoticeContent {
   try {
-    return window.localStorage.getItem(LOCAL_STORAGE_KEY) ?? '';
+    const raw = window.localStorage.getItem(LOCAL_STORAGE_KEY);
+    if (!raw) return EMPTY_NOTICE;
+    const trimmed = raw.trim();
+    if (trimmed.startsWith('{')) {
+      const parsed = JSON.parse(trimmed) as Partial<NoticeContent>;
+      return {
+        title: typeof parsed.title === 'string' ? parsed.title : '',
+        text: typeof parsed.text === 'string' ? parsed.text : '',
+      };
+    }
+    return { title: '', text: raw };
   } catch {
-    return '';
+    return EMPTY_NOTICE;
   }
 }
 
-function writeLocalNotice(text: string): void {
-  window.localStorage.setItem(LOCAL_STORAGE_KEY, text);
+function writeLocalNotice(content: NoticeContent): void {
+  window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(content));
   window.dispatchEvent(new CustomEvent(LOCAL_CHANGE_EVENT));
 }
 
 export interface SubscribeNoticeOptions {
-  onData: (text: string) => void;
+  onData: (notice: NoticeContent) => void;
   onError?: (error: Error) => void;
 }
 
@@ -36,11 +53,14 @@ export function subscribeNotice({ onData, onError }: SubscribeNoticeOptions): ()
       ref,
       (snap) => {
         if (!snap.exists()) {
-          onData('');
+          onData(EMPTY_NOTICE);
           return;
         }
         const data = snap.data();
-        onData(typeof data.text === 'string' ? data.text : '');
+        onData({
+          title: typeof data.title === 'string' ? data.title : '',
+          text: typeof data.text === 'string' ? data.text : '',
+        });
       },
       (err) => {
         onError?.(err instanceof Error ? err : new Error('안내 멘트를 불러오지 못했습니다.'));
@@ -69,19 +89,23 @@ export function subscribeNotice({ onData, onError }: SubscribeNoticeOptions): ()
 }
 
 /**
- * 대표자가 작성한 안내 멘트를 저장합니다.
+ * 대표자가 작성한 안내 멘트(제목·내용)를 저장합니다.
  */
-export async function saveNotice(text: string): Promise<void> {
-  const trimmed = text.trim();
+export async function saveNotice(content: NoticeContent): Promise<void> {
+  const payload: NoticeContent = {
+    title: content.title.trim(),
+    text: content.text.trim(),
+  };
   const db = getFirebaseDb();
 
   if (db) {
     await setDoc(doc(db, FIRESTORE_COLLECTION, FIRESTORE_DOC_ID), {
-      text: trimmed,
+      title: payload.title,
+      text: payload.text,
       updatedAt: Date.now(),
     });
     return;
   }
 
-  writeLocalNotice(trimmed);
+  writeLocalNotice(payload);
 }

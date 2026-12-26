@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ChevronRight, HelpCircle, LogOut, Pencil, Plus, Settings, Trash2, X } from 'lucide-react';
+import type { NoticeContent } from '../services/noticeRepository';
 import type { Meeting, UserSession } from '../types/meeting';
 
 interface MeetingListScreenProps {
   user: UserSession;
   meetings: Meeting[];
-  notice: string;
+  notice: NoticeContent;
   loading: boolean;
   onSelectMeeting: (meeting: Meeting) => void;
   onCreateMeeting: () => void;
   onEditMeeting: (meeting: Meeting) => void;
   onDeleteMeeting: (meetingId: string) => Promise<void>;
-  onSaveNotice: (text: string) => Promise<void>;
+  onSaveNotice: (content: NoticeContent) => Promise<void>;
   onOpenSettings: () => void;
   onLogout: () => void;
 }
@@ -33,12 +34,14 @@ export function MeetingListScreen({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
+  const [noticeTitleDraft, setNoticeTitleDraft] = useState('');
   const [noticeDraft, setNoticeDraft] = useState('');
   const [savingNotice, setSavingNotice] = useState(false);
   const [noticeError, setNoticeError] = useState<string | null>(null);
 
   const openNotice = () => {
-    setNoticeDraft(notice);
+    setNoticeTitleDraft(notice.title);
+    setNoticeDraft(notice.text);
     setNoticeError(null);
     setNoticeOpen(true);
   };
@@ -47,7 +50,7 @@ export function MeetingListScreen({
     try {
       setSavingNotice(true);
       setNoticeError(null);
-      await onSaveNotice(noticeDraft);
+      await onSaveNotice({ title: noticeTitleDraft, text: noticeDraft });
       setNoticeOpen(false);
     } catch {
       setNoticeError('저장 중 문제가 발생했어요. 다시 시도해주세요.');
@@ -218,12 +221,27 @@ export function MeetingListScreen({
               className="animate-screen-in w-full max-w-[340px] rounded-[24px] bg-white p-5 shadow-[0_12px_36px_rgba(25,25,24,0.18)]"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-end pb-2">
+              <div className="flex items-center justify-between gap-2 pb-2.5">
+                {user.isLeader ? (
+                  <input
+                    type="text"
+                    maxLength={40}
+                    value={noticeTitleDraft}
+                    onChange={(e) => setNoticeTitleDraft(e.target.value)}
+                    placeholder="제목을 입력하세요"
+                    aria-label="안내 제목"
+                    className="min-w-0 flex-1 rounded-lg border border-transparent bg-transparent px-1 py-0.5 text-[1.02rem] font-bold tracking-[-0.02em] text-[#191918] outline-none transition placeholder:font-semibold placeholder:text-[#B5B0A8] hover:border-[#E2DED6] focus:border-[#FF5A36] focus:bg-[#FAFAF8]"
+                  />
+                ) : (
+                  <h3 className="min-w-0 flex-1 truncate text-[1.02rem] font-bold tracking-[-0.02em] text-[#191918]">
+                    {notice.title.trim()}
+                  </h3>
+                )}
                 <button
                   type="button"
                   onClick={() => setNoticeOpen(false)}
                   aria-label="닫기"
-                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#F2EFEA]"
+                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#F2EFEA]"
                 >
                   <X className="h-4 w-4" />
                 </button>
@@ -255,7 +273,7 @@ export function MeetingListScreen({
                 </div>
               ) : (
                 <p className="whitespace-pre-wrap text-[0.9rem] leading-relaxed text-[#4A4843]">
-                  {notice.trim() ? notice : '아직 남겨진 멘트가 없어요.'}
+                  {notice.text.trim() ? notice.text : '아직 남겨진 멘트가 없어요.'}
                 </p>
               )}
             </div>

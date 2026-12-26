@@ -35,7 +35,11 @@ export function CalendarScreen({
 }: CalendarScreenProps) {
   const months = useMemo(() => sortMonths(meeting.months), [meeting.months]);
   const [activeMonth, setActiveMonth] = useState<'all' | YearMonth>('all');
-  const [mode, setMode] = useState<ViewMode>('select');
+  const [mode, setMode] = useState<ViewMode>(() =>
+    Object.prototype.hasOwnProperty.call(meeting.availability, user.name)
+      ? 'result'
+      : 'select'
+  );
   const [selectedDates, setSelectedDates] = useState<Set<string>>(
     () => new Set(meeting.availability[user.name] ?? [])
   );
