@@ -51,7 +51,7 @@ function resizeImageToDataUrl(file: File): Promise<string> {
 }
 
 /**
- * 배경 이미지를 비율을 유지한 채 최대 720px로 축소해 Firestore 용량 제한을 지킵니다.
+ * 배경 이미지를 비율을 유지한 채 축소·압축해 Firestore 1MB 문서 제한을 안전하게 지킵니다.
  */
 function resizeBackgroundToDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -74,7 +74,15 @@ function resizeBackgroundToDataUrl(file: File): Promise<string> {
           return;
         }
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/webp', 0.78));
+
+        let dataUrl = canvas.toDataURL('image/webp', 0.72);
+        if (dataUrl.length > 450_000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.65);
+        }
+        if (dataUrl.length > 700_000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.5);
+        }
+        resolve(dataUrl);
       };
       img.src = String(reader.result);
     };
@@ -173,8 +181,23 @@ export function SettingsModal({
       window.setTimeout(() => {
         setSavedSiteNotice(false);
       }, 1500);
-    } catch {
-      setSiteError('메인 설정 저장 중 문제가 발생했어요.');
+    } catch (err) {
+      console.error('메인 설정 저장 실패:', err);
+      const code =
+        err && typeof err === 'object' && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      const message = err instanceof Error ? err.message : '';
+      if (code === 'permission-denied' || message.includes('permission')) {
+        setSiteError('저장 권한이 없어요. Firebase 규칙에서 settings/site 쓰기를 허용해주세요.');
+      } else if (
+        code === 'invalid-argument' ||
+        code === 'resource-exhausted' ||
+        message.includes('size') ||
+        message.includes('exceeds')
+      ) {
+        setSiteError('사진 용량이 너무 커요. 더 작은 사진으로 다시 시도해주세요.');
+      } else {
+        setSiteError(`메인 설정 저장 중 문제가 발생했어요.${code ? ` (${code})` : ''}`);
+      }
     } finally {
       setSavingSite(false);
     }
