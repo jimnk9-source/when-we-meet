@@ -171,7 +171,7 @@ export function MeetingListScreen({
       <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-[#ECE8E1] bg-[#FAFAF8]/95 px-4 backdrop-blur-sm">
         <div className="flex items-center gap-1.5">
           <span className="text-[1.05rem] font-bold tracking-[-0.02em] text-[#191918]">
-            {user.name}님
+            {user.name}
           </span>
           {user.isLeader && (
             <span className="rounded-full bg-[#FFF0EC] px-2 py-0.5 text-[0.72rem] font-bold text-[#FF5A36]">
