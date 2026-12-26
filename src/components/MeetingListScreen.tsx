@@ -1,15 +1,18 @@
 import { useState } from 'react';
-import { ChevronRight, LogOut, Pencil, Plus, Settings, Trash2 } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { ChevronRight, HelpCircle, LogOut, Pencil, Plus, Settings, Trash2, X } from 'lucide-react';
 import type { Meeting, UserSession } from '../types/meeting';
 
 interface MeetingListScreenProps {
   user: UserSession;
   meetings: Meeting[];
+  notice: string;
   loading: boolean;
   onSelectMeeting: (meeting: Meeting) => void;
   onCreateMeeting: () => void;
   onEditMeeting: (meeting: Meeting) => void;
   onDeleteMeeting: (meetingId: string) => Promise<void>;
+  onSaveNotice: (text: string) => Promise<void>;
   onOpenSettings: () => void;
   onLogout: () => void;
 }
@@ -17,16 +20,41 @@ interface MeetingListScreenProps {
 export function MeetingListScreen({
   user,
   meetings,
+  notice,
   loading,
   onSelectMeeting,
   onCreateMeeting,
   onEditMeeting,
   onDeleteMeeting,
+  onSaveNotice,
   onOpenSettings,
   onLogout,
 }: MeetingListScreenProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [noticeOpen, setNoticeOpen] = useState(false);
+  const [noticeDraft, setNoticeDraft] = useState('');
+  const [savingNotice, setSavingNotice] = useState(false);
+  const [noticeError, setNoticeError] = useState<string | null>(null);
+
+  const openNotice = () => {
+    setNoticeDraft(notice);
+    setNoticeError(null);
+    setNoticeOpen(true);
+  };
+
+  const handleSaveNotice = async () => {
+    try {
+      setSavingNotice(true);
+      setNoticeError(null);
+      await onSaveNotice(noticeDraft);
+      setNoticeOpen(false);
+    } catch {
+      setNoticeError('저장 중 문제가 발생했어요. 다시 시도해주세요.');
+    } finally {
+      setSavingNotice(false);
+    }
+  };
 
   const handleDeleteClick = async (meetingId: string) => {
     if (confirmDeleteId !== meetingId) {
@@ -46,7 +74,7 @@ export function MeetingListScreen({
     <div className="animate-screen-in flex min-h-[100svh] flex-col bg-[#FAFAF8]">
       {/* 상단 고정 헤더 */}
       <header className="sticky top-0 z-10 flex h-14 items-center justify-between border-b border-[#ECE8E1] bg-[#FAFAF8]/95 px-4 backdrop-blur-sm">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
           <span className="text-[1.05rem] font-bold tracking-[-0.02em] text-[#191918]">
             {user.name}님
           </span>
@@ -55,6 +83,14 @@ export function MeetingListScreen({
               대표자
             </span>
           )}
+          <button
+            type="button"
+            onClick={openNotice}
+            aria-label="안내 멘트 보기"
+            className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#EFECE6] hover:text-[#191918] active:scale-95"
+          >
+            <HelpCircle className="h-4.5 w-4.5" />
+          </button>
         </div>
 
         <div className="flex items-center gap-1">
@@ -167,6 +203,65 @@ export function MeetingListScreen({
           </button>
         </div>
       )}
+
+      {/* 물음표(?) 멘트 팝업 (7명 전체 조회, 대표자만 작성/수정) */}
+      {noticeOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-6 backdrop-blur-[1px]"
+            onClick={() => setNoticeOpen(false)}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="안내 멘트"
+              className="animate-screen-in w-full max-w-[340px] rounded-[24px] bg-white p-5 shadow-[0_12px_36px_rgba(25,25,24,0.18)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-end pb-2">
+                <button
+                  type="button"
+                  onClick={() => setNoticeOpen(false)}
+                  aria-label="닫기"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#F2EFEA]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {user.isLeader ? (
+                <div className="space-y-3">
+                  <textarea
+                    rows={3}
+                    maxLength={120}
+                    value={noticeDraft}
+                    onChange={(e) => setNoticeDraft(e.target.value)}
+                    placeholder="친구들에게 남길 짧은 멘트를 입력하세요"
+                    className="w-full resize-none rounded-xl border border-[#E2DED6] bg-[#FAFAF8] p-3 text-[0.9rem] leading-relaxed text-[#191918] outline-none transition placeholder:text-[#B5B0A8] focus:border-[#FF5A36] focus:bg-white"
+                  />
+                  {noticeError && (
+                    <p role="alert" className="text-[0.8rem] font-medium text-[#E5484D]">
+                      {noticeError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    disabled={savingNotice}
+                    onClick={handleSaveNotice}
+                    className="h-11 w-full cursor-pointer rounded-xl bg-[#191918] text-[0.92rem] font-semibold text-white transition hover:bg-[#2c2c2a] active:scale-[0.98] disabled:opacity-60"
+                  >
+                    {savingNotice ? '저장 중...' : '저장'}
+                  </button>
+                </div>
+              ) : (
+                <p className="whitespace-pre-wrap text-[0.9rem] leading-relaxed text-[#4A4843]">
+                  {notice.trim() ? notice : '아직 남겨진 멘트가 없어요.'}
+                </p>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

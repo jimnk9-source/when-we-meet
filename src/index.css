@@ -51,11 +51,11 @@
 }
 
 .animate-screen-in {
-  animation: screenFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: screenFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .animate-sheet-up {
-  animation: sheetSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: sheetSlideUp 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* Hide scrollbars on horizontal pill tabs while keeping scroll */

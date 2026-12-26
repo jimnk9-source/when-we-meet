@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { ArrowLeft, CalendarCog, Check, Pencil, X } from 'lucide-react';
 import type { Meeting, UserSession, YearMonth } from '../types/meeting';
 import {
@@ -514,96 +515,99 @@ export function CalendarScreen({
         </div>
       )}
 
-      {/* 결과 보기: 날짜 상세 바텀시트 (아래로 드래그해 닫기 지원) */}
-      {mode === 'result' && focusedDate && (
-        <div
-          className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[1px]"
-          onClick={closeDateSheet}
-        >
+      {/* 결과 보기: 날짜 상세 바텀시트 (Portal로 현재 화면 뷰포트 하단에 고정, 드래그로 닫기 지원) */}
+      {mode === 'result' &&
+        focusedDate &&
+        createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-label={`${formatFullDateKo(focusedDate)} 참여 상세`}
-            style={{
-              transform: sheetEntered ? `translateY(${sheetDragY}px)` : 'translateY(100%)',
-              transition: isDraggingSheet ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-            }}
-            className="w-full max-w-[430px] rounded-t-[28px] bg-white px-5 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-[0_-10px_36px_rgba(25,25,24,0.14)]"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-end justify-center bg-black/30 backdrop-blur-[1px]"
+            onClick={closeDateSheet}
           >
-            {/* 드래그 핸들 & 헤더 영역 */}
             <div
-              onPointerDown={handleSheetPointerDown}
-              onPointerMove={handleSheetPointerMove}
-              onPointerUp={handleSheetPointerUp}
-              onPointerCancel={handleSheetPointerUp}
-              className="touch-none select-none pb-3"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`${formatFullDateKo(focusedDate)} 참여 상세`}
+              style={{
+                transform: sheetEntered ? `translateY(${sheetDragY}px)` : 'translateY(100%)',
+                transition: isDraggingSheet ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+              }}
+              className="w-full max-w-[430px] rounded-t-[28px] bg-white px-5 pt-2.5 pb-[max(1.75rem,env(safe-area-inset-bottom))] shadow-[0_-10px_36px_rgba(25,25,24,0.14)]"
+              onClick={(e) => e.stopPropagation()}
             >
-              <div className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-[#DDD8CF]" />
-              <div className="flex items-center justify-between">
-                <h4 className="text-[1.15rem] font-extrabold tracking-[-0.02em] text-[#191918]">
-                  {formatFullDateKo(focusedDate)}
-                </h4>
-                <button
-                  type="button"
-                  onClick={closeDateSheet}
-                  onPointerDown={(e) => e.stopPropagation()}
-                  aria-label="닫기"
-                  className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6B6963] transition hover:bg-[#F2EFEA]"
-                >
-                  <X className="h-4.5 w-4.5" />
-                </button>
-              </div>
-            </div>
-
-            <div className="space-y-4 pt-1 text-[0.92rem]">
-              <div>
-                <div className="flex items-center gap-1.5 pb-2">
-                  <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
-                  <span className="font-bold text-[#166534]">
-                    가능 ({focusedAvailable.length}명)
-                  </span>
+              {/* 드래그 핸들 & 헤더 영역 */}
+              <div
+                onPointerDown={handleSheetPointerDown}
+                onPointerMove={handleSheetPointerMove}
+                onPointerUp={handleSheetPointerUp}
+                onPointerCancel={handleSheetPointerUp}
+                className="touch-none select-none pb-3"
+              >
+                <div className="mx-auto mb-4 h-1.5 w-11 rounded-full bg-[#DDD8CF]" />
+                <div className="flex items-center justify-between">
+                  <h4 className="text-[1.15rem] font-extrabold tracking-[-0.02em] text-[#191918]">
+                    {formatFullDateKo(focusedDate)}
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={closeDateSheet}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    aria-label="닫기"
+                    className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-[#6B6963] transition hover:bg-[#F2EFEA]"
+                  >
+                    <X className="h-4.5 w-4.5" />
+                  </button>
                 </div>
-                {focusedAvailable.length > 0 ? (
-                  <div className="flex flex-wrap gap-1.5">
-                    {focusedAvailable.map((name) => (
-                      <span
-                        key={name}
-                        className="rounded-full bg-[#DCFCE7] px-3 py-1 text-[0.84rem] font-semibold text-[#166534]"
-                      >
-                        {name}
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-[0.88rem] text-[#8A867E]">가능한 사람이 없어요.</p>
-                )}
               </div>
 
-              {focusedUnavailable.length > 0 && (
+              <div className="space-y-4 pt-1 text-[0.92rem]">
                 <div>
                   <div className="flex items-center gap-1.5 pb-2">
-                    <span className="h-2 w-2 rounded-full bg-[#C9C4BA]" />
-                    <span className="font-bold text-[#6B6963]">
-                      불가능 / 미선택 ({focusedUnavailable.length}명)
+                    <span className="h-2 w-2 rounded-full bg-[#22C55E]" />
+                    <span className="font-bold text-[#166534]">
+                      가능 ({focusedAvailable.length}명)
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {focusedUnavailable.map((name) => (
-                      <span
-                        key={name}
-                        className="rounded-full bg-[#F3F0EA] px-3 py-1 text-[0.84rem] font-medium text-[#6B6963]"
-                      >
-                        {name}
-                      </span>
-                    ))}
-                  </div>
+                  {focusedAvailable.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {focusedAvailable.map((name) => (
+                        <span
+                          key={name}
+                          className="rounded-full bg-[#DCFCE7] px-3 py-1 text-[0.84rem] font-semibold text-[#166534]"
+                        >
+                          {name}
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="text-[0.88rem] text-[#8A867E]">가능한 사람이 없어요.</p>
+                  )}
                 </div>
-              )}
+
+                {focusedUnavailable.length > 0 && (
+                  <div>
+                    <div className="flex items-center gap-1.5 pb-2">
+                      <span className="h-2 w-2 rounded-full bg-[#C9C4BA]" />
+                      <span className="font-bold text-[#6B6963]">
+                        불가능 / 미선택 ({focusedUnavailable.length}명)
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {focusedUnavailable.map((name) => (
+                        <span
+                          key={name}
+                          className="rounded-full bg-[#F3F0EA] px-3 py-1 text-[0.84rem] font-medium text-[#6B6963]"
+                        >
+                          {name}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

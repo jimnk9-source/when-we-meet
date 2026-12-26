@@ -18,6 +18,7 @@ import {
   subscribeMemberDirectory,
   type MemberDirectory,
 } from './services/memberRepository';
+import { saveNotice, subscribeNotice } from './services/noticeRepository';
 import type { Meeting, MeetingInput, UserSession } from './types/meeting';
 
 type Screen = 'main' | 'login' | 'meetings' | 'calendar';
@@ -47,6 +48,7 @@ export default function App() {
     names: [...ALLOWED_MEMBERS],
     birthdays: {},
   });
+  const [notice, setNotice] = useState('');
   const [loadingMeetings, setLoadingMeetings] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
   const [selectedMeetingId, setSelectedMeetingId] = useState<string | null>(null);
@@ -76,9 +78,15 @@ export default function App() {
         setSyncError(err.message);
       },
     });
+    const unsubscribeNotice = subscribeNotice({
+      onData: (text) => {
+        setNotice(text);
+      },
+    });
     return () => {
       unsubscribeMeetings();
       unsubscribeMembers();
+      unsubscribeNotice();
     };
   }, []);
 
@@ -147,6 +155,7 @@ export default function App() {
           <MeetingListScreen
             user={user}
             meetings={meetings}
+            notice={notice}
             loading={loadingMeetings}
             onSelectMeeting={(meeting) => {
               setSelectedMeetingId(meeting.id);
@@ -155,6 +164,7 @@ export default function App() {
             onCreateMeeting={openCreateModal}
             onEditMeeting={openEditModal}
             onDeleteMeeting={handleDeleteMeeting}
+            onSaveNotice={saveNotice}
             onOpenSettings={() => setSettingsOpen(true)}
             onLogout={handleLogout}
           />
@@ -177,6 +187,7 @@ export default function App() {
           <MeetingListScreen
             user={user}
             meetings={meetings}
+            notice={notice}
             loading={loadingMeetings}
             onSelectMeeting={(meeting) => {
               setSelectedMeetingId(meeting.id);
@@ -185,6 +196,7 @@ export default function App() {
             onCreateMeeting={openCreateModal}
             onEditMeeting={openEditModal}
             onDeleteMeeting={handleDeleteMeeting}
+            onSaveNotice={saveNotice}
             onOpenSettings={() => setSettingsOpen(true)}
             onLogout={handleLogout}
           />
