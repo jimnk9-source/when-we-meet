@@ -42,6 +42,7 @@ export function CalendarScreen({
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusedDate, setFocusedDate] = useState<string | null>(null);
+  const [filterMember, setFilterMember] = useState<string | null>(null);
   const [sheetEntered, setSheetEntered] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
@@ -136,6 +137,19 @@ export function CalendarScreen({
     return map;
   }, [meeting.availability, respondedMembers, allowedDateSet]);
 
+  // 필터링된 친구가 없어지면 자동 해제
+  useEffect(() => {
+    if (filterMember && !respondedMembers.includes(filterMember)) {
+      setFilterMember(null);
+    }
+  }, [filterMember, respondedMembers]);
+
+  const filteredMemberDates = useMemo(() => {
+    if (!filterMember) return null;
+    const raw = meeting.availability[filterMember] ?? [];
+    return new Set(raw.filter((d) => allowedDateSet.has(d.slice(0, 7) as YearMonth)));
+  }, [filterMember, meeting.availability, allowedDateSet]);
+
   const allAvailableDates = useMemo(() => {
     if (respondedMembers.length === 0) return [];
     const list: string[] = [];
@@ -147,10 +161,12 @@ export function CalendarScreen({
     return list.sort();
   }, [dateToMembers, respondedMembers.length]);
 
-  const allAvailableRanges = useMemo(
-    () => groupConsecutiveDates(allAvailableDates),
-    [allAvailableDates]
-  );
+  const displayedRanges = useMemo(() => {
+    if (filteredMemberDates) {
+      return groupConsecutiveDates(Array.from(filteredMemberDates));
+    }
+    return groupConsecutiveDates(allAvailableDates);
+  }, [filteredMemberDates, allAvailableDates]);
 
   const toggleDate = (dateStr: string) => {
     setSaveError(null);
@@ -278,22 +294,45 @@ export function CalendarScreen({
                   {respondedMembers.length}/{allowedMembers.length}
                 </span>
               </h3>
-              <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-medium text-[#166534]">
-                <span className="h-2.5 w-2.5 rounded-full bg-[#DCFCE7] ring-1 ring-[#86EFAC]" />
-                모두 가능
-              </span>
+              {filterMember ? (
+                <button
+                  type="button"
+                  onClick={() => setFilterMember(null)}
+                  className="cursor-pointer rounded-full bg-[#F3F0EA] px-2.5 py-0.5 text-[0.74rem] font-semibold text-[#6B6963] transition hover:bg-[#E7E3DC] hover:text-[#191918]"
+                >
+                  전체 보기
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-medium text-[#166534]">
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#DCFCE7] ring-1 ring-[#86EFAC]" />
+                  모두 가능
+                </span>
+              )}
             </div>
 
             <div className="mt-3 flex flex-wrap gap-1.5">
-              {respondedMembers.map((name) => (
-                <span
-                  key={name}
-                  className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-1 text-[0.78rem] font-semibold text-[#166534]"
-                >
-                  <Check className="h-3 w-3 stroke-[2.5]" />
-                  {name}
-                </span>
-              ))}
+              {respondedMembers.map((name) => {
+                const isSelectedFilter = filterMember === name;
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() =>
+                      setFilterMember((prev) => (prev === name ? null : name))
+                    }
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[0.78rem] font-semibold transition active:scale-95 ${
+                      isSelectedFilter
+                        ? 'bg-[#FF5A36] text-white shadow-[0_2px_8px_rgba(255,90,54,0.28)]'
+                        : filterMember
+                          ? 'bg-[#F3F0EA] text-[#6B6963] hover:bg-[#E7E3DC]'
+                          : 'bg-[#DCFCE7] text-[#166534] hover:bg-[#BBF7D0]'
+                    }`}
+                  >
+                    <Check className="h-3 w-3 stroke-[2.5]" />
+                    {name}
+                  </button>
+                );
+              })}
               {pendingMembers.map((name) => (
                 <span
                   key={name}
@@ -389,11 +428,33 @@ export function CalendarScreen({
                     }
 
                     // 결과 보기 모드
+                    const isFocused = focusedDate === dateStr;
+
+                    if (filteredMemberDates) {
+                      const pickedByFriend = filteredMemberDates.has(dateStr);
+                      return (
+                        <div key={cell.key} className="flex h-12 items-center justify-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setFocusedDate((prev) => (prev === dateStr ? null : dateStr))
+                            }
+                            className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-90 ${
+                              pickedByFriend
+                                ? 'bg-[#FF5A36] font-bold text-white shadow-[0_2px_8px_rgba(255,90,54,0.28)]'
+                                : `${defaultTextColor} opacity-45 hover:opacity-80`
+                            } ${isFocused ? 'ring-2 ring-[#191918]' : ''}`}
+                          >
+                            {cell.day}
+                          </button>
+                        </div>
+                      );
+                    }
+
                     const availableMembers = dateToMembers.get(dateStr) ?? [];
                     const count = availableMembers.length;
                     const isAllAvailable =
                       respondedMembers.length > 0 && count === respondedMembers.length;
-                    const isFocused = focusedDate === dateStr;
 
                     return (
                       <div key={cell.key} className="flex h-12 items-center justify-center">
@@ -430,27 +491,29 @@ export function CalendarScreen({
           })
         )}
 
-        {/* 결과 보기: 모두 가능한 날 요약 (연속 날짜 범위 묶음) */}
+        {/* 결과 보기: 모두 가능한 날 / 선택한 친구가 가능한 날 요약 */}
         {mode === 'result' && (
           <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
             <div className="flex items-center justify-between">
               <h4 className="text-[0.95rem] font-bold text-[#191918]">
-                모두 가능한 날
+                {filterMember ? `${filterMember}님이 가능한 날` : '모두 가능한 날'}
               </h4>
-              {respondedMembers.length === 1 && (
+              {!filterMember && respondedMembers.length === 1 && (
                 <span className="text-[0.74rem] text-[#8A867E]">
                   현재 1명 참여 기준
                 </span>
               )}
             </div>
 
-            {allAvailableRanges.length === 0 ? (
+            {displayedRanges.length === 0 ? (
               <p className="mt-2.5 text-[0.88rem] text-[#8A867E]">
-                아직 모두 가능한 날이 없어요. 날짜를 눌러 누가 가능한지 확인해보세요.
+                {filterMember
+                  ? `${filterMember}님이 선택한 날짜가 없어요.`
+                  : '아직 모두 가능한 날이 없어요. 날짜를 눌러 누가 가능한지 확인해보세요.'}
               </p>
             ) : (
               <div className="mt-3 flex flex-wrap gap-2">
-                {allAvailableRanges.map((range) => {
+                {displayedRanges.map((range) => {
                   const isActive =
                     focusedDate !== null &&
                     focusedDate >= range.start &&
@@ -463,9 +526,11 @@ export function CalendarScreen({
                         setSheetDragY(0);
                         setFocusedDate(range.start);
                       }}
-                      className={`cursor-pointer rounded-full bg-[#DCFCE7] px-3 py-1.5 text-[0.84rem] font-semibold text-[#166534] transition active:scale-95 ${
-                        isActive ? 'ring-2 ring-[#166534]/50' : ''
-                      }`}
+                      className={`cursor-pointer rounded-full px-3 py-1.5 text-[0.84rem] font-semibold transition active:scale-95 ${
+                        filterMember
+                          ? 'bg-[#FFF0EC] text-[#D64424]'
+                          : 'bg-[#DCFCE7] text-[#166534]'
+                      } ${isActive ? 'ring-2 ring-[#191918]/30' : ''}`}
                     >
                       {formatDateRangeKo(range)}
                     </button>
