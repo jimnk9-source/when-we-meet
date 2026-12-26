@@ -78,6 +78,13 @@ export interface SubscribeSiteSettingsOptions {
 }
 
 /**
+ * 캐시된 메인 화면 설정을 즉시 반환합니다 (초기 로딩 깜빡임 방지).
+ */
+export function getCachedSiteSettings(): SiteSettings {
+  return readLocalSiteSettings();
+}
+
+/**
  * 메인 화면 제목 및 대표 그림 설정을 실시간 구독합니다.
  */
 export function subscribeSiteSettings({
@@ -91,11 +98,15 @@ export function subscribeSiteSettings({
     return onSnapshot(
       ref,
       (snap) => {
-        if (!snap.exists()) {
-          onData({ ...DEFAULT_SITE_SETTINGS });
-          return;
+        const next = snap.exists()
+          ? normalizeSiteSettings(snap.data())
+          : { ...DEFAULT_SITE_SETTINGS };
+        try {
+          window.localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore storage quota errors
         }
-        onData(normalizeSiteSettings(snap.data()));
+        onData(next);
       },
       (err) => {
         onError?.(err instanceof Error ? err : new Error('사이트 설정을 불러오지 못했습니다.'));

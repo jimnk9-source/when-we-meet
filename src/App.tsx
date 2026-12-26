@@ -26,7 +26,7 @@ import {
 } from './services/feedbackRepository';
 import { saveNotice, subscribeNotice, type NoticeContent } from './services/noticeRepository';
 import {
-  DEFAULT_SITE_SETTINGS,
+  getCachedSiteSettings,
   saveSiteSettings,
   subscribeSiteSettings,
   type SiteSettings,
@@ -64,7 +64,9 @@ export default function App() {
     birthdays: {},
   });
   const [notice, setNotice] = useState<NoticeContent>({ title: '', text: '' });
-  const [siteSettings, setSiteSettings] = useState<SiteSettings>(DEFAULT_SITE_SETTINGS);
+  const [siteSettings, setSiteSettings] = useState<SiteSettings>(() =>
+    getCachedSiteSettings()
+  );
   const [feedbacks, setFeedbacks] = useState<FeedbackItem[]>([]);
   const [loadingMeetings, setLoadingMeetings] = useState(true);
   const [syncError, setSyncError] = useState<string | null>(null);
