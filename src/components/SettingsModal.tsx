@@ -476,13 +476,13 @@ export function SettingsModal({
               </div>
               <div className="relative flex flex-col items-center overflow-hidden rounded-xl border border-[#ECE8E1] bg-white px-4 py-5 text-center shadow-[0_2px_8px_rgba(25,25,24,0.03)]">
                 {siteBgImageDraft && (
-                  <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+                  <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
                     <img
                       src={siteBgImageDraft}
                       alt=""
-                      className="h-full w-full object-cover opacity-30"
+                      className="h-full w-full object-cover object-center opacity-30"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-b from-[#FAFAF8]/75 via-[#FAFAF8]/50 to-[#FAFAF8]/85" />
+                    <div className="absolute inset-0 bg-gradient-to-b from-[#FAFAF8]/72 via-[#FAFAF8]/46 to-[#FAFAF8]/82" />
                   </div>
                 )}
                 <div className="relative flex flex-col items-center">

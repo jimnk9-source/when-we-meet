@@ -23,15 +23,15 @@ const PREVIEW_DAYS = [
 export function MainScreen({ siteSettings, onClickLogin }: MainScreenProps) {
   return (
     <div className="animate-screen-in relative flex min-h-[100svh] flex-col justify-between overflow-hidden px-6 pt-16 pb-[max(2rem,env(safe-area-inset-bottom))]">
-      {/* 배경 사진 (은은하고 자연스럽게) */}
+      {/* 배경 사진 (화면 비율에 맞게 자연스럽게 꽉 채우기) */}
       {siteSettings.backgroundImage ? (
-        <div aria-hidden="true" className="pointer-events-none absolute inset-0">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
           <img
             src={siteSettings.backgroundImage}
             alt=""
-            className="h-full w-full object-cover opacity-30"
+            className="h-full w-full object-cover object-center opacity-30"
           />
-          <div className="absolute inset-0 bg-gradient-to-b from-[#FAFAF8]/75 via-[#FAFAF8]/50 to-[#FAFAF8]/85" />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#FAFAF8]/72 via-[#FAFAF8]/46 to-[#FAFAF8]/82" />
         </div>
       ) : (
         <div
