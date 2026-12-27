@@ -485,53 +485,34 @@ export function CalendarScreen({
           </div>
         </div>
 
-        {/* 설정된 달이 2개 이상일 때 빠른 이동 탭 */}
-        {months.length > 1 && (
+        {/* 설정된 달이 2개 이상일 때 빠른 이동 탭 (선택 모드에서만 표시) */}
+        {mode === 'select' && months.length > 1 && (
           <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-3">
-            {mode === 'select' ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => setActiveMonth('all')}
-                  className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
-                    activeMonth === 'all'
-                      ? 'bg-[#191918] text-white'
-                      : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
-                  }`}
-                >
-                  전체
-                </button>
-                {months.map((ym) => (
-                  <button
-                    key={ym}
-                    type="button"
-                    onClick={() => setActiveMonth(ym)}
-                    className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
-                      activeMonth === ym
-                        ? 'bg-[#FF5A36] text-white'
-                        : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
-                    }`}
-                  >
-                    {formatShortMonthLabel(ym)}
-                  </button>
-                ))}
-              </>
-            ) : (
-              months.map((ym, idx) => (
-                <button
-                  key={ym}
-                  type="button"
-                  onClick={() => scrollToResultMonth(idx)}
-                  className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
-                    resultMonthIdx === idx
-                      ? 'bg-[#FF5A36] text-white'
-                      : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
-                  }`}
-                >
-                  {formatShortMonthLabel(ym)}
-                </button>
-              ))
-            )}
+            <button
+              type="button"
+              onClick={() => setActiveMonth('all')}
+              className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
+                activeMonth === 'all'
+                  ? 'bg-[#191918] text-white'
+                  : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
+              }`}
+            >
+              전체
+            </button>
+            {months.map((ym) => (
+              <button
+                key={ym}
+                type="button"
+                onClick={() => setActiveMonth(ym)}
+                className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
+                  activeMonth === ym
+                    ? 'bg-[#FF5A36] text-white'
+                    : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
+                }`}
+              >
+                {formatShortMonthLabel(ym)}
+              </button>
+            ))}
           </div>
         )}
       </header>
