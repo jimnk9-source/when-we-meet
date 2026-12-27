@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
 import { Cake, Calendar, Check, ImagePlus, Plus, Sparkles, Users, X } from 'lucide-react';
+import { useHistoryBackClose } from '../hooks/useHistoryBackClose';
 import { LEADER_NAME, isThreeCharacters, removeAllSpaces } from '../config/members';
 import {
   isValidBirthday,
@@ -116,6 +117,8 @@ export function SettingsModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const isComposingRef = useRef(false);
+
+  const closeWithHistory = useHistoryBackClose(isOpen, 'settingsModalOpen', onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -323,7 +326,7 @@ export function SettingsModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px]"
-      onClick={onClose}
+      onClick={closeWithHistory}
     >
       <div
         role="dialog"
@@ -338,7 +341,7 @@ export function SettingsModal({
           </h3>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeWithHistory}
             aria-label="닫기"
             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#6B6963] transition hover:bg-[#ECE8E1]"
           >

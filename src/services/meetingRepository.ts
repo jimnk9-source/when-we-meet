@@ -11,6 +11,7 @@ import {
 import { getFirebaseDb, isFirebaseConfigured } from '../lib/firebase';
 import type {
   AvailabilityMap,
+  ConfirmedSchedule,
   Meeting,
   MeetingInput,
   StorageMode,
@@ -37,6 +38,18 @@ function normalizeAvailability(raw: unknown): AvailabilityMap {
     }
   }
   return result;
+}
+
+function normalizeConfirmedSchedule(raw: unknown): ConfirmedSchedule | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const obj = raw as Record<string, unknown>;
+  const startDate = typeof obj.startDate === 'string' ? obj.startDate : '';
+  const endDate = typeof obj.endDate === 'string' ? obj.endDate : startDate;
+  if (!startDate) return null;
+  const [s, e] = startDate <= endDate ? [startDate, endDate] : [endDate, startDate];
+  const time = typeof obj.time === 'string' && obj.time.trim() ? obj.time.trim() : undefined;
+  const place = typeof obj.place === 'string' && obj.place.trim() ? obj.place.trim() : undefined;
+  return { startDate: s, endDate: e, ...(time ? { time } : {}), ...(place ? { place } : {}) };
 }
 
 function createInitialSampleMeetings(): Meeting[] {
@@ -93,6 +106,7 @@ function readLocalMeetings(): Meeting[] {
           ? sortMonths(item.months.filter((m): m is YearMonth => typeof m === 'string'))
           : [],
         availability: normalizeAvailability(item.availability),
+        confirmedSchedule: normalizeConfirmedSchedule(item.confirmedSchedule),
         createdAt: typeof item.createdAt === 'number' ? item.createdAt : 0,
         updatedAt: typeof item.updatedAt === 'number' ? item.updatedAt : 0,
       }))
@@ -140,6 +154,7 @@ export function subscribeMeetings({ onData, onError }: SubscribeOptions): () => 
             title: typeof data.title === 'string' ? data.title : '이름 없는 만남',
             months,
             availability: normalizeAvailability(data.availability),
+            confirmedSchedule: normalizeConfirmedSchedule(data.confirmedSchedule),
             createdAt: typeof data.createdAt === 'number' ? data.createdAt : 0,
             updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : 0,
           };
@@ -264,6 +279,38 @@ export async function saveMemberAvailability(
             ...item.availability,
             [memberName]: sortedDates,
           },
+          updatedAt: now,
+        }
+      : item
+  );
+  writeLocalMeetings(updated);
+}
+
+/**
+ * 대표자가 확정한 최종 일정(기간·시간·장소)을 저장하거나 해제(null)합니다.
+ */
+export async function saveConfirmedSchedule(
+  meetingId: string,
+  schedule: ConfirmedSchedule | null
+): Promise<void> {
+  const normalized = normalizeConfirmedSchedule(schedule);
+  const now = Date.now();
+  const db = getFirebaseDb();
+
+  if (db) {
+    await updateDoc(doc(db, FIRESTORE_COLLECTION, meetingId), {
+      confirmedSchedule: normalized,
+      updatedAt: now,
+    });
+    return;
+  }
+
+  const current = readLocalMeetings();
+  const updated = current.map((item) =>
+    item.id === meetingId
+      ? {
+          ...item,
+          confirmedSchedule: normalized,
           updatedAt: now,
         }
       : item

@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
+import { useHistoryBackClose } from '../hooks/useHistoryBackClose';
 import type { Meeting, MeetingInput, YearMonth } from '../types/meeting';
 import { formatMonthLabel, sortMonths, toYearMonth } from '../utils/dateUtils';
 
@@ -25,6 +26,8 @@ export function MeetingEditorModal({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  const closeWithHistory = useHistoryBackClose(isOpen, 'meetingEditorOpen', onClose);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -70,7 +73,7 @@ export function MeetingEditorModal({
     try {
       setSaving(true);
       await onSave({ title: title.trim(), months: selectedMonths }, initialMeeting?.id);
-      onClose();
+      closeWithHistory();
     } catch {
       setError('저장 중 문제가 발생했어요. 다시 시도해주세요.');
       setSaving(false);
@@ -86,7 +89,7 @@ export function MeetingEditorModal({
     try {
       setSaving(true);
       await onDelete(initialMeeting.id);
-      onClose();
+      closeWithHistory();
     } catch {
       setError('삭제 중 문제가 발생했어요.');
       setSaving(false);
@@ -96,7 +99,7 @@ export function MeetingEditorModal({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-[2px]"
-      onClick={onClose}
+      onClick={closeWithHistory}
     >
       <div
         role="dialog"
@@ -111,7 +114,7 @@ export function MeetingEditorModal({
           </h3>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeWithHistory}
             aria-label="닫기"
             className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-[#6B6963] transition hover:bg-[#ECE8E1]"
           >

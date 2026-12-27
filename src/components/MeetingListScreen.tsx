@@ -1,20 +1,25 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  CalendarCheck2,
   ChevronRight,
+  Clock,
   HelpCircle,
   LogOut,
+  MapPin,
   MessageSquarePlus,
   Pencil,
   Plus,
   Send,
   Settings,
-  Trash2,
   X,
 } from 'lucide-react';
+import { ConfirmScheduleModal } from './ConfirmScheduleModal';
+import { useHistoryBackClose } from '../hooks/useHistoryBackClose';
 import type { FeedbackItem } from '../services/feedbackRepository';
 import type { NoticeContent } from '../services/noticeRepository';
-import type { Meeting, UserSession } from '../types/meeting';
+import type { ConfirmedSchedule, Meeting, UserSession } from '../types/meeting';
+import { formatConfirmedLabel } from '../utils/dateUtils';
 
 interface MeetingListScreenProps {
   user: UserSession;
@@ -25,7 +30,7 @@ interface MeetingListScreenProps {
   onSelectMeeting: (meeting: Meeting) => void;
   onCreateMeeting: () => void;
   onEditMeeting: (meeting: Meeting) => void;
-  onDeleteMeeting: (meetingId: string) => Promise<void>;
+  onSaveConfirmedSchedule: (meetingId: string, schedule: ConfirmedSchedule | null) => Promise<void>;
   onSaveNotice: (content: NoticeContent) => Promise<void>;
   onSubmitFeedback: (message: string) => Promise<void>;
   onDeleteFeedback: (feedbackId: string) => Promise<void>;
@@ -71,16 +76,34 @@ export function MeetingListScreen({
   onSelectMeeting,
   onCreateMeeting,
   onEditMeeting,
-  onDeleteMeeting,
+  onSaveConfirmedSchedule,
   onSaveNotice,
   onSubmitFeedback,
   onDeleteFeedback,
   onOpenSettings,
   onLogout,
 }: MeetingListScreenProps) {
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [noticeOpen, setNoticeOpen] = useState(false);
+  const [confirmedDetailId, setConfirmedDetailId] = useState<string | null>(null);
+  const [confirmEditMeetingId, setConfirmEditMeetingId] = useState<string | null>(null);
+
+  const closeNoticeWithHistory = useHistoryBackClose(
+    noticeOpen,
+    'noticePopupOpen',
+    () => setNoticeOpen(false)
+  );
+  const closeConfirmedDetailWithHistory = useHistoryBackClose(
+    confirmedDetailId !== null,
+    'confirmedDetailOpen',
+    () => setConfirmedDetailId(null)
+  );
+
+  const confirmedDetailMeeting = confirmedDetailId
+    ? meetings.find((m) => m.id === confirmedDetailId) ?? null
+    : null;
+  const confirmEditMeeting = confirmEditMeetingId
+    ? meetings.find((m) => m.id === confirmEditMeetingId) ?? null
+    : null;
   const [noticeTitleDraft, setNoticeTitleDraft] = useState('');
   const [noticeDraft, setNoticeDraft] = useState('');
   const [savingNotice, setSavingNotice] = useState(false);
@@ -123,7 +146,7 @@ export function MeetingListScreen({
       setSavingNotice(true);
       setNoticeError(null);
       await onSaveNotice({ title: noticeTitleDraft, text: noticeDraft });
-      setNoticeOpen(false);
+      closeNoticeWithHistory();
     } catch {
       setNoticeError('저장 중 문제가 발생했어요. 다시 시도해주세요.');
     } finally {
@@ -148,20 +171,6 @@ export function MeetingListScreen({
       setFeedbackError('전송 중 문제가 발생했어요. 다시 시도해주세요.');
     } finally {
       setSendingFeedback(false);
-    }
-  };
-
-  const handleDeleteClick = async (meetingId: string) => {
-    if (confirmDeleteId !== meetingId) {
-      setConfirmDeleteId(meetingId);
-      return;
-    }
-    try {
-      setDeletingId(meetingId);
-      await onDeleteMeeting(meetingId);
-    } finally {
-      setDeletingId(null);
-      setConfirmDeleteId(null);
     }
   };
 
@@ -233,60 +242,70 @@ export function MeetingListScreen({
             </p>
           </div>
         ) : (
-          meetings.map((meeting) => (
-            <div
-              key={meeting.id}
-              className="group relative h-[30svh] min-h-[180px] max-h-[260px] w-full"
-            >
-              <button
-                type="button"
-                onClick={() => onSelectMeeting(meeting)}
-                className="flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-[26px] border border-[#E7E3DC] bg-white px-6 text-center shadow-[0_2px_10px_rgba(25,25,24,0.04)] transition active:scale-[0.985] hover:border-[#D4CEC3] hover:shadow-[0_6px_20px_rgba(25,25,24,0.07)]"
+          meetings.map((meeting) => {
+            const hasResponded = Object.prototype.hasOwnProperty.call(
+              meeting.availability,
+              user.name
+            );
+            const confirmed = meeting.confirmedSchedule ?? null;
+            return (
+              <div
+                key={meeting.id}
+                className="group relative h-[30svh] min-h-[180px] max-h-[260px] w-full"
               >
-                <span className="line-clamp-2 text-[1.65rem] leading-[1.28] font-extrabold tracking-[-0.025em] text-[#191918]">
-                  {meeting.title}
-                </span>
-                <span className="mt-3 inline-flex items-center gap-0.5 text-[0.88rem] font-medium text-[#8A867E] transition group-hover:text-[#FF5A36]">
-                  캘린더 보기
-                  <ChevronRight className="h-4 w-4" />
-                </span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => onSelectMeeting(meeting)}
+                  className={`flex h-full w-full cursor-pointer flex-col items-center justify-center rounded-[26px] border bg-white px-6 text-center shadow-[0_2px_10px_rgba(25,25,24,0.04)] transition active:scale-[0.985] hover:shadow-[0_6px_20px_rgba(25,25,24,0.07)] ${
+                    hasResponded
+                      ? 'border-[#86EFAC] hover:border-[#4ADE80]'
+                      : 'border-[#FCA5A5] hover:border-[#F87171]'
+                  }`}
+                >
+                  <span className="line-clamp-2 text-[1.65rem] leading-[1.28] font-extrabold tracking-[-0.025em] text-[#191918]">
+                    {meeting.title}
+                  </span>
+                  <span
+                    className={`mt-3 inline-flex items-center gap-0.5 text-[0.88rem] font-semibold transition ${
+                      hasResponded
+                        ? 'text-[#166534] group-hover:text-[#15803D]'
+                        : 'text-[#E5484D] group-hover:text-[#C82E33]'
+                    }`}
+                  >
+                    {hasResponded ? '캘린더 보기' : '날짜 선택하기'}
+                    <ChevronRight className="h-4 w-4" />
+                  </span>
+                </button>
 
-              {user.isLeader && (
-                <div className="absolute top-3.5 right-3.5 flex items-center gap-1.5">
+                {confirmed && (
                   <button
                     type="button"
-                    onClick={() => {
-                      setConfirmDeleteId(null);
-                      onEditMeeting(meeting);
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setConfirmedDetailId(meeting.id);
                     }}
+                    className="absolute bottom-3.5 left-1/2 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1 rounded-full border border-[#86EFAC] bg-[#DCFCE7] py-1.5 pr-2.5 pl-3.5 text-[0.8rem] font-bold whitespace-nowrap text-[#166534] shadow-[0_2px_8px_rgba(22,163,74,0.14)] transition hover:bg-[#BBF7D0] active:scale-95"
+                  >
+                    <span>{formatConfirmedLabel(confirmed.startDate, confirmed.endDate)}</span>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                  </button>
+                )}
+
+              {user.isLeader && (
+                <div className="absolute top-3.5 right-3.5 flex items-center">
+                  <button
+                    type="button"
+                    onClick={() => onEditMeeting(meeting)}
                     aria-label={`${meeting.title} 설정`}
                     className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full bg-[#F4F1EB] text-[#6B6963] transition hover:bg-[#191918] hover:text-white active:scale-95"
                   >
                     <Pencil className="h-4 w-4" />
                   </button>
-                  <button
-                    type="button"
-                    disabled={deletingId === meeting.id}
-                    onClick={() => handleDeleteClick(meeting.id)}
-                    aria-label={
-                      confirmDeleteId === meeting.id
-                        ? `${meeting.title} 삭제 확인`
-                        : `${meeting.title} 삭제`
-                    }
-                    className={`flex h-9 cursor-pointer items-center justify-center rounded-full transition active:scale-95 disabled:opacity-60 ${
-                      confirmDeleteId === meeting.id
-                        ? 'gap-1 bg-[#E5484D] px-3 text-[0.76rem] font-semibold text-white'
-                        : 'w-9 bg-[#F4F1EB] text-[#E5484D] hover:bg-[#FDECEC]'
-                    }`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                    {confirmDeleteId === meeting.id && '삭제'}
-                  </button>
                 </div>
               )}
-            </div>
-          ))
+              </div>
+            );
+          })
         )}
       </main>
 
@@ -309,7 +328,7 @@ export function MeetingListScreen({
         createPortal(
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-6 backdrop-blur-[1px]"
-            onClick={() => setNoticeOpen(false)}
+            onClick={closeNoticeWithHistory}
           >
             <div
               role="dialog"
@@ -336,7 +355,7 @@ export function MeetingListScreen({
                 )}
                 <button
                   type="button"
-                  onClick={() => setNoticeOpen(false)}
+                  onClick={closeNoticeWithHistory}
                   aria-label="닫기"
                   className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#F2EFEA]"
                 >
@@ -485,6 +504,95 @@ export function MeetingListScreen({
           </div>,
           document.body
         )}
+
+      {/* 확정 일정 상세 팝업 (어디서 몇 시에 모일지) */}
+      {confirmedDetailMeeting &&
+        confirmedDetailMeeting.confirmedSchedule &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 px-6 backdrop-blur-[1px]"
+            onClick={closeConfirmedDetailWithHistory}
+          >
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="확정 일정 상세"
+              className="animate-screen-in w-full max-w-[340px] rounded-[24px] bg-white p-5 shadow-[0_12px_36px_rgba(25,25,24,0.18)]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-start justify-between gap-2 pb-3">
+                <div>
+                  <span className="inline-flex items-center gap-1 rounded-full bg-[#DCFCE7] px-2.5 py-0.5 text-[0.72rem] font-bold text-[#166534]">
+                    <CalendarCheck2 className="h-3 w-3" />
+                    {formatConfirmedLabel(
+                      confirmedDetailMeeting.confirmedSchedule.startDate,
+                      confirmedDetailMeeting.confirmedSchedule.endDate
+                    )}
+                  </span>
+                  <h3 className="mt-2 text-[1.15rem] font-extrabold tracking-[-0.02em] text-[#191918]">
+                    {confirmedDetailMeeting.title}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={closeConfirmedDetailWithHistory}
+                  aria-label="닫기"
+                  className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-[#8A867E] transition hover:bg-[#F2EFEA]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2.5 rounded-2xl border border-[#ECE8E1] bg-[#FAFAF8] p-3.5 text-[0.9rem]">
+                <div className="flex items-start gap-2.5">
+                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
+                  <div>
+                    <p className="text-[0.72rem] font-semibold text-[#8A867E]">시간</p>
+                    <p className="font-semibold text-[#191918]">
+                      {confirmedDetailMeeting.confirmedSchedule.time || '아직 정해지지 않았어요'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-start gap-2.5">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
+                  <div>
+                    <p className="text-[0.72rem] font-semibold text-[#8A867E]">장소</p>
+                    <p className="font-semibold text-[#191918]">
+                      {confirmedDetailMeeting.confirmedSchedule.place || '아직 정해지지 않았어요'}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {user.isLeader && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const id = confirmedDetailMeeting.id;
+                    closeConfirmedDetailWithHistory();
+                    setConfirmEditMeetingId(id);
+                  }}
+                  className="mt-4 flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#191918] text-[0.9rem] font-semibold text-white transition hover:bg-[#2c2c2a] active:scale-[0.98]"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                  시간·장소 수정하기
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* 대표자 전용 확정 일정 수정 모달 */}
+      <ConfirmScheduleModal
+        isOpen={confirmEditMeeting !== null}
+        initialSchedule={confirmEditMeeting?.confirmedSchedule ?? null}
+        onClose={() => setConfirmEditMeetingId(null)}
+        onSave={async (schedule) => {
+          if (!confirmEditMeeting) return;
+          await onSaveConfirmedSchedule(confirmEditMeeting.id, schedule);
+        }}
+      />
     </div>
   );
 }

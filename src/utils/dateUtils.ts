@@ -81,6 +81,15 @@ export function formatDateRangeKo(range: DateRange): string {
   return `${formatFullDateKo(range.start)} ~ ${formatFullDateKo(range.end)}`;
 }
 
+export function formatConfirmedLabel(startDate: string, endDate: string): string {
+  const [, sm, sd] = startDate.split('-').map(Number);
+  if (startDate === endDate) {
+    return `${sm}월 ${sd}일 확정`;
+  }
+  const [, em, ed] = endDate.split('-').map(Number);
+  return `${sm}월 ${sd}일 ~ ${em}월 ${ed}일 확정`;
+}
+
 export interface CalendarCell {
   key: string;
   day: number | null;

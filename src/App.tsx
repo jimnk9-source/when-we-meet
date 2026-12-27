@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { CalendarScreen } from './components/CalendarScreen';
 import { LoginScreen } from './components/LoginScreen';
 import { MainScreen } from './components/MainScreen';
@@ -9,6 +9,7 @@ import { ALLOWED_MEMBERS } from './config/members';
 import {
   createMeeting,
   deleteMeeting,
+  saveConfirmedSchedule,
   saveMemberAvailability,
   subscribeMeetings,
   updateMeeting,
@@ -35,6 +36,11 @@ import type { Meeting, MeetingInput, UserSession } from './types/meeting';
 
 type Screen = 'main' | 'login' | 'meetings' | 'calendar';
 
+interface HistoryState {
+  appScreen: Screen;
+  meetingId: string | null;
+}
+
 const SESSION_STORAGE_KEY = 'vico_when_we_meet_session_v1';
 
 function loadSavedSession(): UserSession | null {
@@ -58,6 +64,8 @@ export default function App() {
   const initialSession = loadSavedSession();
   const [user, setUser] = useState<UserSession | null>(initialSession);
   const [screen, setScreen] = useState<Screen>(initialSession ? 'meetings' : 'main');
+  const userRef = useRef<UserSession | null>(initialSession);
+  userRef.current = user;
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [directory, setDirectory] = useState<MemberDirectory>({
     names: [...ALLOWED_MEMBERS],
@@ -128,21 +136,72 @@ export default function App() {
     });
   }, [user?.isLeader]);
 
+  // 브라우저/모바일 뒤로가기 버튼과 화면 전환 동기화
+  useEffect(() => {
+    const currentState = window.history.state as HistoryState | null;
+    if (!currentState?.appScreen) {
+      const initialState: HistoryState = {
+        appScreen: userRef.current ? 'meetings' : 'main',
+        meetingId: null,
+      };
+      window.history.replaceState(initialState, '');
+    }
+
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as HistoryState | null;
+      if (userRef.current) {
+        if (state?.appScreen === 'calendar' && state.meetingId) {
+          setSelectedMeetingId(state.meetingId);
+          setScreen('calendar');
+        } else {
+          setSelectedMeetingId(null);
+          setScreen('meetings');
+        }
+        return;
+      }
+
+      if (state?.appScreen === 'login') {
+        setScreen('login');
+      } else {
+        setSelectedMeetingId(null);
+        setScreen('main');
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  const navigateTo = useCallback(
+    (nextScreen: Screen, nextMeetingId: string | null = null, replace = false) => {
+      const state: HistoryState = { appScreen: nextScreen, meetingId: nextMeetingId };
+      if (replace) {
+        window.history.replaceState(state, '');
+      } else {
+        window.history.pushState(state, '');
+      }
+      setSelectedMeetingId(nextMeetingId);
+      setScreen(nextScreen);
+    },
+    []
+  );
+
   const selectedMeeting = meetings.find((m) => m.id === selectedMeetingId) ?? null;
 
   const handleLoginSuccess = (session: UserSession) => {
     setUser(session);
+    userRef.current = session;
     window.localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
-    setScreen('meetings');
+    navigateTo('meetings', null, true);
   };
 
   const handleLogout = () => {
     setUser(null);
+    userRef.current = null;
     window.localStorage.removeItem(SESSION_STORAGE_KEY);
     window.sessionStorage.removeItem(SESSION_STORAGE_KEY);
-    setSelectedMeetingId(null);
-    setScreen('main');
+    navigateTo('main', null, true);
   };
 
   const handleSaveMeeting = async (input: MeetingInput, meetingId?: string) => {
@@ -156,8 +215,25 @@ export default function App() {
   const handleDeleteMeeting = async (meetingId: string) => {
     await deleteMeeting(meetingId);
     if (selectedMeetingId === meetingId) {
-      setSelectedMeetingId(null);
-      setScreen('meetings');
+      navigateTo('meetings', null, true);
+    }
+  };
+
+  const handleBackToMeetings = () => {
+    const state = window.history.state as HistoryState | null;
+    if (state?.appScreen === 'calendar') {
+      window.history.back();
+    } else {
+      navigateTo('meetings', null, true);
+    }
+  };
+
+  const handleBackToMain = () => {
+    const state = window.history.state as HistoryState | null;
+    if (state?.appScreen === 'login') {
+      window.history.back();
+    } else {
+      navigateTo('main', null, true);
     }
   };
 
@@ -184,14 +260,14 @@ export default function App() {
         {screen === 'main' && (
           <MainScreen
             siteSettings={siteSettings}
-            onClickLogin={() => setScreen('login')}
+            onClickLogin={() => navigateTo('login')}
           />
         )}
 
         {screen === 'login' && (
           <LoginScreen
             directory={directory}
-            onBack={() => setScreen('main')}
+            onBack={handleBackToMain}
             onLoginSuccess={handleLoginSuccess}
           />
         )}
@@ -203,13 +279,10 @@ export default function App() {
             notice={notice}
             feedbacks={feedbacks}
             loading={loadingMeetings}
-            onSelectMeeting={(meeting) => {
-              setSelectedMeetingId(meeting.id);
-              setScreen('calendar');
-            }}
+            onSelectMeeting={(meeting) => navigateTo('calendar', meeting.id)}
             onCreateMeeting={openCreateModal}
             onEditMeeting={openEditModal}
-            onDeleteMeeting={handleDeleteMeeting}
+            onSaveConfirmedSchedule={saveConfirmedSchedule}
             onSaveNotice={saveNotice}
             onSubmitFeedback={(message) => submitFeedback(user.name, message)}
             onDeleteFeedback={deleteFeedback}
@@ -223,10 +296,13 @@ export default function App() {
             user={user}
             meeting={selectedMeeting}
             allowedMembers={directory.names}
-            onBack={() => setScreen('meetings')}
+            onBack={handleBackToMeetings}
             onEditMeeting={() => openEditModal(selectedMeeting)}
             onSaveAvailability={(dates) =>
               saveMemberAvailability(selectedMeeting.id, user.name, dates)
+            }
+            onSaveConfirmedSchedule={(schedule) =>
+              saveConfirmedSchedule(selectedMeeting.id, schedule)
             }
           />
         )}
@@ -238,13 +314,10 @@ export default function App() {
             notice={notice}
             feedbacks={feedbacks}
             loading={loadingMeetings}
-            onSelectMeeting={(meeting) => {
-              setSelectedMeetingId(meeting.id);
-              setScreen('calendar');
-            }}
+            onSelectMeeting={(meeting) => navigateTo('calendar', meeting.id)}
             onCreateMeeting={openCreateModal}
             onEditMeeting={openEditModal}
-            onDeleteMeeting={handleDeleteMeeting}
+            onSaveConfirmedSchedule={saveConfirmedSchedule}
             onSaveNotice={saveNotice}
             onSubmitFeedback={(message) => submitFeedback(user.name, message)}
             onDeleteFeedback={deleteFeedback}

@@ -9,6 +9,16 @@ export type YearMonth = `${number}-${string}`;
 export type AvailabilityMap = Record<string, string[]>;
 
 /**
+ * 대표자가 확정한 최종 일정 정보
+ */
+export interface ConfirmedSchedule {
+  startDate: string; // "YYYY-MM-DD"
+  endDate: string;   // "YYYY-MM-DD" (당일이면 startDate와 동일)
+  time?: string;
+  place?: string;
+}
+
+/**
  * 하나의 만남(카드) 데이터
  */
 export interface Meeting {
@@ -16,6 +26,7 @@ export interface Meeting {
   title: string;
   months: YearMonth[];
   availability: AvailabilityMap;
+  confirmedSchedule?: ConfirmedSchedule | null;
   createdAt: number;
   updatedAt: number;
 }

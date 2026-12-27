@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, CalendarCog, Check, Pencil, X } from 'lucide-react';
-import type { Meeting, UserSession, YearMonth } from '../types/meeting';
+import { ArrowLeft, CalendarCheck2, CalendarCog, Check, Pencil, X } from 'lucide-react';
+import { ConfirmScheduleModal } from './ConfirmScheduleModal';
+import type { ConfirmedSchedule, Meeting, UserSession, YearMonth } from '../types/meeting';
 import {
   WEEKDAYS_KO,
+  formatConfirmedLabel,
   formatDateRangeKo,
   formatFullDateKo,
   formatMonthLabel,
@@ -21,6 +23,7 @@ interface CalendarScreenProps {
   onBack: () => void;
   onEditMeeting: () => void;
   onSaveAvailability: (dates: string[]) => Promise<void>;
+  onSaveConfirmedSchedule: (schedule: ConfirmedSchedule | null) => Promise<void>;
 }
 
 type ViewMode = 'select' | 'result';
@@ -32,6 +35,7 @@ export function CalendarScreen({
   onBack,
   onEditMeeting,
   onSaveAvailability,
+  onSaveConfirmedSchedule,
 }: CalendarScreenProps) {
   const months = useMemo(() => sortMonths(meeting.months), [meeting.months]);
   const [activeMonth, setActiveMonth] = useState<'all' | YearMonth>('all');
@@ -47,6 +51,9 @@ export function CalendarScreen({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusedDate, setFocusedDate] = useState<string | null>(null);
   const [filterMember, setFilterMember] = useState<string | null>(null);
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [confirmDefaultDate, setConfirmDefaultDate] = useState<string | null>(null);
+  const confirmed = meeting.confirmedSchedule ?? null;
   const [sheetEntered, setSheetEntered] = useState(false);
   const [sheetDragY, setSheetDragY] = useState(0);
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
@@ -54,18 +61,7 @@ export function CalendarScreen({
   const dragStartTimeRef = useRef<number>(0);
   const todayStr = getTodayDateStr();
 
-  useEffect(() => {
-    if (!focusedDate) {
-      setSheetEntered(false);
-      return;
-    }
-    const raf = window.requestAnimationFrame(() => {
-      setSheetEntered(true);
-    });
-    return () => window.cancelAnimationFrame(raf);
-  }, [focusedDate]);
-
-  const closeDateSheet = () => {
+  const dismissDateSheetUI = () => {
     setSheetEntered(false);
     setSheetDragY(0);
     setIsDraggingSheet(false);
@@ -73,6 +69,42 @@ export function CalendarScreen({
     window.setTimeout(() => {
       setFocusedDate(null);
     }, 180);
+  };
+
+  useEffect(() => {
+    if (!focusedDate) {
+      setSheetEntered(false);
+      return;
+    }
+    if (!window.history.state?.dateSheetOpen) {
+      window.history.pushState(
+        { ...(window.history.state ?? {}), dateSheetOpen: true },
+        ''
+      );
+    }
+    const raf = window.requestAnimationFrame(() => {
+      setSheetEntered(true);
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [focusedDate]);
+
+  // 바텀시트가 열려 있을 때 뒤로가기(모바일/브라우저) 누르면 시트만 먼저 닫기
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      if (focusedDate && !event.state?.dateSheetOpen) {
+        dismissDateSheetUI();
+      }
+    };
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [focusedDate]);
+
+  const closeDateSheet = () => {
+    if (window.history.state?.dateSheetOpen) {
+      window.history.back();
+    } else {
+      dismissDateSheetUI();
+    }
   };
 
   const handleSheetPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -207,7 +239,7 @@ export function CalendarScreen({
   return (
     <div className="animate-screen-in flex min-h-[100svh] flex-col bg-[#FAFAF8]">
       {/* 상단 고정 헤더 */}
-      <header className="sticky top-0 z-10 border-b border-[#ECE8E1] bg-[#FAFAF8]/95 backdrop-blur-sm">
+      <header className="sticky top-0 z-40 border-b border-[#ECE8E1] bg-[#FAFAF8]/95 backdrop-blur-sm">
         <div className="flex h-14 items-center justify-between px-3">
           <div className="flex min-w-0 items-center gap-1">
             <button
@@ -285,8 +317,11 @@ export function CalendarScreen({
         {/* 모드별 안내 / 참여 현황 카드 */}
         {mode === 'select' ? (
           <div className="px-1">
-            <p className="text-[0.95rem] font-semibold text-[#191918]">
-              가능한 날짜를 눌러 선택해주세요
+            <p className="text-[0.95rem] font-medium text-[#191918]">
+              <strong className="font-extrabold underline decoration-2 underline-offset-4">
+                가능한
+              </strong>{' '}
+              날짜를 눌러 선택해주세요
             </p>
           </div>
         ) : (
@@ -298,20 +333,39 @@ export function CalendarScreen({
                   {respondedMembers.length}/{allowedMembers.length}
                 </span>
               </h3>
-              {filterMember ? (
-                <button
-                  type="button"
-                  onClick={() => setFilterMember(null)}
-                  className="cursor-pointer rounded-full bg-[#F3F0EA] px-2.5 py-0.5 text-[0.74rem] font-semibold text-[#6B6963] transition hover:bg-[#E7E3DC] hover:text-[#191918]"
-                >
-                  전체 보기
-                </button>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-medium text-[#166534]">
-                  <span className="h-2.5 w-2.5 rounded-full bg-[#DCFCE7] ring-1 ring-[#86EFAC]" />
-                  모두 가능
-                </span>
-              )}
+              <div className="flex items-center gap-1.5">
+                {user.isLeader && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setConfirmDefaultDate(null);
+                      setConfirmModalOpen(true);
+                    }}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-2.5 py-1 text-[0.74rem] font-bold transition active:scale-95 ${
+                      confirmed
+                        ? 'bg-[#DCFCE7] text-[#166534] hover:bg-[#BBF7D0]'
+                        : 'bg-[#191918] text-white hover:bg-[#2c2c2a]'
+                    }`}
+                  >
+                    <CalendarCheck2 className="h-3 w-3" />
+                    {confirmed ? '확정 수정' : '일정 확정'}
+                  </button>
+                )}
+                {filterMember ? (
+                  <button
+                    type="button"
+                    onClick={() => setFilterMember(null)}
+                    className="cursor-pointer rounded-full bg-[#F3F0EA] px-2.5 py-0.5 text-[0.74rem] font-semibold text-[#6B6963] transition hover:bg-[#E7E3DC] hover:text-[#191918]"
+                  >
+                    전체 보기
+                  </button>
+                ) : (
+                  <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-medium text-[#166534]">
+                    <span className="h-2.5 w-2.5 rounded-full bg-[#DCFCE7] ring-1 ring-[#86EFAC]" />
+                    모두 가능
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="mt-3 flex flex-wrap gap-1.5">
@@ -368,14 +422,30 @@ export function CalendarScreen({
         ) : (
           visibleMonths.map((ym) => {
             const cells = getMonthCalendarCells(ym);
+            const firstConfirmedInMonth = confirmed
+              ? cells.find(
+                  (c) =>
+                    c.dateStr !== null &&
+                    c.dateStr >= confirmed.startDate &&
+                    c.dateStr <= confirmed.endDate
+                )?.dateStr ?? null
+              : null;
             return (
               <section
                 key={ym}
                 className="rounded-[24px] border border-[#E7E3DC] bg-white px-3.5 py-5 shadow-[0_2px_10px_rgba(25,25,24,0.03)]"
               >
-                <h3 className="px-1.5 pb-4 text-[1.2rem] font-extrabold tracking-[-0.02em] text-[#191918]">
-                  {formatMonthLabel(ym)}
-                </h3>
+                <div className="flex items-center justify-between gap-2 px-1.5 pb-4">
+                  <h3 className="text-[1.2rem] font-extrabold tracking-[-0.02em] text-[#191918]">
+                    {formatMonthLabel(ym)}
+                  </h3>
+                  {confirmed && firstConfirmedInMonth && (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#86EFAC] bg-[#DCFCE7] px-2.5 py-0.5 text-[0.74rem] font-bold text-[#166534]">
+                      <CalendarCheck2 className="h-3 w-3" />
+                      {formatConfirmedLabel(confirmed.startDate, confirmed.endDate)}
+                    </span>
+                  )}
+                </div>
 
                 {/* 요일 헤더 */}
                 <div className="grid grid-cols-7 pb-2 text-center">
@@ -459,27 +529,53 @@ export function CalendarScreen({
                     const count = availableMembers.length;
                     const isAllAvailable =
                       respondedMembers.length > 0 && count === respondedMembers.length;
+                    const isConfirmed =
+                      confirmed !== null &&
+                      dateStr >= confirmed.startDate &&
+                      dateStr <= confirmed.endDate;
+                    const isConfirmedStart =
+                      isConfirmed && confirmed !== null && dateStr === confirmed.startDate;
+                    const isConfirmedEnd =
+                      isConfirmed && confirmed !== null && dateStr === confirmed.endDate;
+                    const isBandLeftCap = isConfirmedStart || cell.dayOfWeek === 0 || cell.day === 1;
+                    const isBandRightCap = isConfirmedEnd || cell.dayOfWeek === 6;
 
                     return (
-                      <div key={cell.key} className="flex h-12 items-center justify-center">
+                      <div key={cell.key} className="relative flex h-12 items-center justify-center">
+                        {isConfirmed && (
+                          <div
+                            aria-hidden="true"
+                            className={`pointer-events-none absolute inset-x-0 top-1/2 h-11 -translate-y-1/2 bg-[#BBF7D0]/90 ${
+                              isBandLeftCap ? 'left-0.5 rounded-l-full border-l-2 border-[#16A34A]' : ''
+                            } ${
+                              isBandRightCap ? 'right-0.5 rounded-r-full border-r-2 border-[#16A34A]' : ''
+                            } border-y-2 border-[#16A34A]`}
+                          />
+                        )}
                         <button
                           type="button"
                           onClick={() =>
                             setFocusedDate((prev) => (prev === dateStr ? null : dateStr))
                           }
-                          className={`flex h-10.5 w-10.5 cursor-pointer flex-col items-center justify-center rounded-2xl text-[0.92rem] leading-none font-semibold tabular-nums transition active:scale-90 ${
-                            isAllAvailable
-                              ? 'bg-[#DCFCE7] font-bold text-[#166534]'
-                              : count > 0
-                                ? 'bg-[#F3F0EA] text-[#191918]'
-                                : `${defaultTextColor} hover:bg-[#F8F6F2]`
+                          className={`relative z-10 flex h-10 w-10 cursor-pointer flex-col items-center justify-center rounded-2xl text-[0.92rem] leading-none font-semibold tabular-nums transition active:scale-90 ${
+                            isConfirmed
+                              ? 'font-extrabold text-[#14532D]'
+                              : isAllAvailable
+                                ? 'bg-[#DCFCE7] font-bold text-[#166534]'
+                                : count > 0
+                                  ? 'bg-[#F3F0EA] text-[#191918]'
+                                  : `${defaultTextColor} hover:bg-[#F8F6F2]`
                           } ${isFocused ? 'ring-2 ring-[#191918]' : ''}`}
                         >
                           <span>{cell.day}</span>
                           {count > 0 && (
                             <span
                               className={`mt-0.5 text-[0.62rem] font-bold leading-none ${
-                                isAllAvailable ? 'text-[#15803D]' : 'text-[#7A756C]'
+                                isConfirmed
+                                  ? 'text-[#14532D]'
+                                  : isAllAvailable
+                                    ? 'text-[#15803D]'
+                                    : 'text-[#7A756C]'
                               }`}
                             >
                               {count}명
@@ -554,7 +650,7 @@ export function CalendarScreen({
 
       {/* 제일 하단 고정 액션 버튼 */}
       {months.length > 0 && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-0 mx-auto max-w-[430px] bg-gradient-to-t from-[#FAFAF8] via-[#FAFAF8]/95 to-transparent px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        <div className="pointer-events-none fixed inset-x-0 bottom-0 z-40 mx-auto max-w-[430px] bg-gradient-to-t from-[#FAFAF8] via-[#FAFAF8]/95 to-transparent px-4 pt-4 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
           {mode === 'select' ? (
             <button
               type="button"
@@ -672,11 +768,36 @@ export function CalendarScreen({
                     </div>
                   </div>
                 )}
+
+                {user.isLeader && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetDate = focusedDate;
+                      closeDateSheet();
+                      setConfirmDefaultDate(targetDate);
+                      setConfirmModalOpen(true);
+                    }}
+                    className="flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#86EFAC] bg-[#DCFCE7] text-[0.9rem] font-bold text-[#166534] transition hover:bg-[#BBF7D0] active:scale-[0.98]"
+                  >
+                    <CalendarCheck2 className="h-4 w-4" />
+                    {confirmed ? '이 날짜로 확정 변경' : '이 날짜로 일정 확정'}
+                  </button>
+                )}
               </div>
             </div>
           </div>,
           document.body
         )}
+
+      {/* 대표자 전용 일정 확정/수정 모달 */}
+      <ConfirmScheduleModal
+        isOpen={confirmModalOpen}
+        initialSchedule={confirmed}
+        defaultDate={confirmDefaultDate}
+        onClose={() => setConfirmModalOpen(false)}
+        onSave={onSaveConfirmedSchedule}
+      />
     </div>
   );
 }
