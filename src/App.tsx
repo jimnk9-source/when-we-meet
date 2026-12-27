@@ -188,7 +188,15 @@ export default function App() {
     []
   );
 
-  const selectedMeeting = meetings.find((m) => m.id === selectedMeetingId) ?? null;
+  const visibleMeetings = user
+    ? user.isLeader
+      ? meetings
+      : meetings.filter(
+          (m) => !m.members || m.members.length === 0 || m.members.includes(user.name)
+        )
+    : [];
+
+  const selectedMeeting = visibleMeetings.find((m) => m.id === selectedMeetingId) ?? null;
 
   const handleLoginSuccess = (session: UserSession) => {
     setUser(session);
@@ -277,7 +285,7 @@ export default function App() {
         {screen === 'meetings' && user && (
           <MeetingListScreen
             user={user}
-            meetings={meetings}
+            meetings={visibleMeetings}
             notice={notice}
             feedbacks={feedbacks}
             loading={loadingMeetings}
@@ -312,7 +320,7 @@ export default function App() {
         {screen === 'calendar' && user && !selectedMeeting && (
           <MeetingListScreen
             user={user}
-            meetings={meetings}
+            meetings={visibleMeetings}
             notice={notice}
             feedbacks={feedbacks}
             loading={loadingMeetings}
@@ -342,6 +350,7 @@ export default function App() {
       <MeetingEditorModal
         isOpen={editorOpen}
         initialMeeting={editingMeeting}
+        allowedMembers={directory.names}
         onClose={() => setEditorOpen(false)}
         onSave={handleSaveMeeting}
         onDelete={handleDeleteMeeting}

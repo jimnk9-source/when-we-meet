@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { ChevronLeft, ChevronRight, Trash2, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Trash2, Users, X } from 'lucide-react';
 import { useHistoryBackClose } from '../hooks/useHistoryBackClose';
 import type { Meeting, MeetingInput, YearMonth } from '../types/meeting';
 import { formatMonthLabel, sortMonths, toYearMonth } from '../utils/dateUtils';
@@ -7,6 +7,7 @@ import { formatMonthLabel, sortMonths, toYearMonth } from '../utils/dateUtils';
 interface MeetingEditorModalProps {
   isOpen: boolean;
   initialMeeting: Meeting | null;
+  allowedMembers: string[];
   onClose: () => void;
   onSave: (input: MeetingInput, meetingId?: string) => Promise<void>;
   onDelete?: (meetingId: string) => Promise<void>;
@@ -15,6 +16,7 @@ interface MeetingEditorModalProps {
 export function MeetingEditorModal({
   isOpen,
   initialMeeting,
+  allowedMembers,
   onClose,
   onSave,
   onDelete,
@@ -22,6 +24,7 @@ export function MeetingEditorModal({
   const defaultYear = new Date().getFullYear();
   const [title, setTitle] = useState('');
   const [selectedMonths, setSelectedMonths] = useState<YearMonth[]>([]);
+  const [selectedMembers, setSelectedMembers] = useState<string[]>([]);
   const [viewYear, setViewYear] = useState(defaultYear);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -34,6 +37,11 @@ export function MeetingEditorModal({
     if (initialMeeting) {
       setTitle(initialMeeting.title);
       setSelectedMonths(sortMonths(initialMeeting.months));
+      const initialMembers =
+        initialMeeting.members && initialMeeting.members.length > 0
+          ? initialMeeting.members.filter((m) => allowedMembers.includes(m))
+          : [...allowedMembers];
+      setSelectedMembers(initialMembers);
       const firstYear = initialMeeting.months[0]
         ? Number(initialMeeting.months[0].split('-')[0])
         : defaultYear;
@@ -43,12 +51,13 @@ export function MeetingEditorModal({
       const now = new Date();
       const next = new Date(now.getFullYear(), now.getMonth() + 1, 1);
       setSelectedMonths([toYearMonth(next.getFullYear(), next.getMonth() + 1)]);
+      setSelectedMembers([...allowedMembers]);
       setViewYear(next.getFullYear());
     }
     setError(null);
     setSaving(false);
     setConfirmDelete(false);
-  }, [isOpen, initialMeeting, defaultYear]);
+  }, [isOpen, initialMeeting, allowedMembers, defaultYear]);
 
   if (!isOpen) return null;
 
@@ -60,6 +69,16 @@ export function MeetingEditorModal({
     );
   };
 
+  const toggleMember = (name: string) => {
+    setError(null);
+    setSelectedMembers((prev) =>
+      prev.includes(name) ? prev.filter((m) => m !== name) : [...prev, name]
+    );
+  };
+
+  const allMembersSelected =
+    allowedMembers.length > 0 && selectedMembers.length === allowedMembers.length;
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!title.trim()) {
@@ -70,9 +89,20 @@ export function MeetingEditorModal({
       setError('캘린더에 표시할 달을 최소 1개 선택해주세요.');
       return;
     }
+    if (allowedMembers.length > 0 && selectedMembers.length === 0) {
+      setError('이 모임에 참여할 인원을 최소 1명 선택해주세요.');
+      return;
+    }
     try {
       setSaving(true);
-      await onSave({ title: title.trim(), months: selectedMonths }, initialMeeting?.id);
+      await onSave(
+        {
+          title: title.trim(),
+          months: selectedMonths,
+          members: selectedMembers,
+        },
+        initialMeeting?.id
+      );
       closeWithHistory();
     } catch {
       setError('저장 중 문제가 발생했어요. 다시 시도해주세요.');
@@ -203,6 +233,52 @@ export function MeetingEditorModal({
                 ))}
               </div>
             )}
+          </div>
+
+          {/* 참여 인원 선택 */}
+          <div>
+            <div className="mb-2 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-[0.85rem] font-semibold text-[#6B6963]">
+                <Users className="h-4 w-4 text-[#16A34A]" />
+                참여 인원
+                <span className="text-[#16A34A] tabular-nums">
+                  {selectedMembers.length}/{allowedMembers.length}
+                </span>
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setError(null);
+                  setSelectedMembers(allMembersSelected ? [] : [...allowedMembers]);
+                }}
+                className="cursor-pointer rounded-full bg-[#F0EDE7] px-2.5 py-1 text-[0.74rem] font-semibold text-[#6B6963] transition hover:bg-[#E7E3DC] hover:text-[#191918]"
+              >
+                {allMembersSelected ? '전체 해제' : '전체 선택'}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {allowedMembers.map((name) => {
+                const active = selectedMembers.includes(name);
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => toggleMember(name)}
+                    className={`inline-flex cursor-pointer items-center gap-1 rounded-full px-3 py-1.5 text-[0.84rem] font-semibold transition active:scale-95 ${
+                      active
+                        ? 'bg-[#DCFCE7] text-[#166534] ring-1 ring-[#86EFAC]'
+                        : 'border border-[#E7E3DC] bg-white text-[#8A867E] hover:border-[#CFC9BE]'
+                    }`}
+                  >
+                    {active && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="mt-1.5 text-[0.75rem] text-[#8A867E]">
+              선택되지 않은 사람에게는 이 모임이 보이지 않아요.
+            </p>
           </div>
 
           {error && (

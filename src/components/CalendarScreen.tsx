@@ -63,7 +63,7 @@ export function CalendarScreen({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusedDate, setFocusedDate] = useState<string | null>(null);
   const [filterMember, setFilterMember] = useState<string | null>(null);
-  const [minMemberFilter, setMinMemberFilter] = useState<'all' | 6 | 5 | 4>('all');
+  const [minMemberFilter, setMinMemberFilter] = useState<'all' | number>('all');
   const [minFilterMenuOpen, setMinFilterMenuOpen] = useState(false);
   const minFilterMenuRef = useRef<HTMLDivElement | null>(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
@@ -353,16 +353,51 @@ export function CalendarScreen({
   const visibleMonths =
     activeMonth === 'all' || !months.includes(activeMonth) ? months : [activeMonth];
 
-  // 참여한 멤버 목록 및 날짜별 가능한 멤버 매핑
+  // 이 모임에 지정된 참여 인원 (미지정 시 전체 인원)
+  const meetingMembers = useMemo(() => {
+    if (meeting.members && meeting.members.length > 0) {
+      return meeting.members;
+    }
+    return allowedMembers;
+  }, [meeting.members, allowedMembers]);
+
+  // 참여한 멤버 목록 및 날짜별 가능한 멤버 매핑 (이 모임 인원 기준)
   const respondedMembers = useMemo(
-    () => Object.keys(meeting.availability),
-    [meeting.availability]
+    () =>
+      Object.keys(meeting.availability).filter((name) =>
+        meetingMembers.includes(name)
+      ),
+    [meeting.availability, meetingMembers]
   );
 
   const pendingMembers = useMemo(
-    () => allowedMembers.filter((name) => !respondedMembers.includes(name)),
-    [allowedMembers, respondedMembers]
+    () => meetingMembers.filter((name) => !respondedMembers.includes(name)),
+    [meetingMembers, respondedMembers]
   );
+
+  // 인원 필터 선택지: 모임 인원수를 최대 기준으로 최대 4개('모두', N-1, N-2, N-3), 1명 제외
+  const minFilterOptions = useMemo(() => {
+    const total = meetingMembers.length;
+    const opts: { value: 'all' | number; label: string }[] = [
+      { value: 'all', label: '모두' },
+    ];
+    for (let i = 1; i <= 3; i++) {
+      const count = total - i;
+      if (count >= 2) {
+        opts.push({ value: count, label: `${count}명` });
+      }
+    }
+    return opts;
+  }, [meetingMembers.length]);
+
+  useEffect(() => {
+    if (
+      minMemberFilter !== 'all' &&
+      !minFilterOptions.some((opt) => opt.value === minMemberFilter)
+    ) {
+      setMinMemberFilter('all');
+    }
+  }, [minMemberFilter, minFilterOptions]);
 
   const allowedDateSet = useMemo(() => new Set(months), [months]);
 
@@ -914,43 +949,42 @@ export function CalendarScreen({
           <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
             <div className="flex items-center justify-between">
               <div ref={minFilterMenuRef} className="relative">
-                <button
-                  type="button"
-                  onClick={() => setMinFilterMenuOpen((prev) => !prev)}
-                  aria-haspopup="listbox"
-                  aria-expanded={minFilterMenuOpen}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-1 py-0.5 text-[0.95rem] font-bold text-[#191918] transition hover:bg-[#F3F0EA] active:scale-[0.98]"
-                >
-                  <span>
-                    {minMemberFilter === 'all'
-                      ? '모두 가능한 날'
-                      : `${minMemberFilter}명 이상 가능한 날`}
-                  </span>
-                  <ChevronDown
-                    className={`h-4.5 w-4.5 text-[#6B6963] transition-transform ${
-                      minFilterMenuOpen ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
+                {minFilterOptions.length > 1 ? (
+                  <button
+                    type="button"
+                    onClick={() => setMinFilterMenuOpen((prev) => !prev)}
+                    aria-haspopup="listbox"
+                    aria-expanded={minFilterMenuOpen}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-1 py-0.5 text-[0.95rem] font-bold text-[#191918] transition hover:bg-[#F3F0EA] active:scale-[0.98]"
+                  >
+                    <span>
+                      {minMemberFilter === 'all'
+                        ? '모두 가능한 날'
+                        : `${minMemberFilter}명 이상 가능한 날`}
+                    </span>
+                    <ChevronDown
+                      className={`h-4.5 w-4.5 text-[#6B6963] transition-transform ${
+                        minFilterMenuOpen ? 'rotate-180' : ''
+                      }`}
+                    />
+                  </button>
+                ) : (
+                  <h4 className="px-1 py-0.5 text-[0.95rem] font-bold text-[#191918]">
+                    모두 가능한 날
+                  </h4>
+                )}
 
-                {minFilterMenuOpen && (
+                {minFilterMenuOpen && minFilterOptions.length > 1 && (
                   <div
                     role="listbox"
                     aria-label="가능 인원 필터"
                     className="animate-screen-in absolute top-full left-0 z-30 mt-1.5 min-w-[120px] overflow-hidden rounded-2xl border border-[#E7E3DC] bg-white py-1 shadow-[0_10px_28px_rgba(25,25,24,0.14)]"
                   >
-                    {(
-                      [
-                        { value: 'all', label: '모두' },
-                        { value: 6, label: '6명' },
-                        { value: 5, label: '5명' },
-                        { value: 4, label: '4명' },
-                      ] as const
-                    ).map((opt) => {
+                    {minFilterOptions.map((opt) => {
                       const selected = minMemberFilter === opt.value;
                       return (
                         <button
-                          key={opt.value}
+                          key={String(opt.value)}
                           type="button"
                           role="option"
                           aria-selected={selected}
@@ -1008,7 +1042,7 @@ export function CalendarScreen({
               <h3 className="text-[0.95rem] font-bold text-[#191918]">
                 참여 현황{' '}
                 <span className="text-[#FF5A36] tabular-nums">
-                  {respondedMembers.length}/{allowedMembers.length}
+                  {respondedMembers.length}/{meetingMembers.length}
                 </span>
               </h3>
               <div className="flex items-center gap-1.5">

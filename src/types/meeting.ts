@@ -25,6 +25,7 @@ export interface Meeting {
   id: string;
   title: string;
   months: YearMonth[];
+  members?: string[];
   availability: AvailabilityMap;
   confirmedSchedule?: ConfirmedSchedule | null;
   createdAt: number;
@@ -34,6 +35,7 @@ export interface Meeting {
 export interface MeetingInput {
   title: string;
   months: YearMonth[];
+  members?: string[];
 }
 
 export interface UserSession {

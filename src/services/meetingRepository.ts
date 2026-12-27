@@ -27,6 +27,14 @@ export function getStorageMode(): StorageMode {
   return isFirebaseConfigured ? 'firebase' : 'local';
 }
 
+function normalizeMembers(raw: unknown): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const cleaned = Array.from(
+    new Set(raw.filter((m): m is string => typeof m === 'string' && m.trim().length > 0))
+  );
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
 function normalizeAvailability(raw: unknown): AvailabilityMap {
   if (!raw || typeof raw !== 'object') return {};
   const result: AvailabilityMap = {};
@@ -105,6 +113,7 @@ function readLocalMeetings(): Meeting[] {
         months: Array.isArray(item.months)
           ? sortMonths(item.months.filter((m): m is YearMonth => typeof m === 'string'))
           : [],
+        members: normalizeMembers(item.members),
         availability: normalizeAvailability(item.availability),
         confirmedSchedule: normalizeConfirmedSchedule(item.confirmedSchedule),
         createdAt: typeof item.createdAt === 'number' ? item.createdAt : 0,
@@ -153,6 +162,7 @@ export function subscribeMeetings({ onData, onError }: SubscribeOptions): () => 
             id: snap.id,
             title: typeof data.title === 'string' ? data.title : '이름 없는 만남',
             months,
+            members: normalizeMembers(data.members),
             availability: normalizeAvailability(data.availability),
             confirmedSchedule: normalizeConfirmedSchedule(data.confirmedSchedule),
             createdAt: typeof data.createdAt === 'number' ? data.createdAt : 0,
@@ -190,6 +200,7 @@ export function subscribeMeetings({ onData, onError }: SubscribeOptions): () => 
 export async function createMeeting(input: MeetingInput): Promise<void> {
   const title = input.title.trim();
   const months = sortMonths(input.months);
+  const members = normalizeMembers(input.members);
   const now = Date.now();
   const db = getFirebaseDb();
 
@@ -197,6 +208,7 @@ export async function createMeeting(input: MeetingInput): Promise<void> {
     await addDoc(collection(db, FIRESTORE_COLLECTION), {
       title,
       months,
+      ...(members ? { members } : {}),
       availability: {},
       createdAt: now,
       updatedAt: now,
@@ -209,6 +221,7 @@ export async function createMeeting(input: MeetingInput): Promise<void> {
     id: generateLocalId(),
     title,
     months,
+    ...(members ? { members } : {}),
     availability: {},
     createdAt: now,
     updatedAt: now,
@@ -219,6 +232,7 @@ export async function createMeeting(input: MeetingInput): Promise<void> {
 export async function updateMeeting(id: string, input: MeetingInput): Promise<void> {
   const title = input.title.trim();
   const months = sortMonths(input.months);
+  const members = normalizeMembers(input.members);
   const now = Date.now();
   const db = getFirebaseDb();
 
@@ -226,6 +240,7 @@ export async function updateMeeting(id: string, input: MeetingInput): Promise<vo
     await updateDoc(doc(db, FIRESTORE_COLLECTION, id), {
       title,
       months,
+      members: members ?? null,
       updatedAt: now,
     });
     return;
@@ -233,7 +248,7 @@ export async function updateMeeting(id: string, input: MeetingInput): Promise<vo
 
   const current = readLocalMeetings();
   const updated = current.map((item) =>
-    item.id === id ? { ...item, title, months, updatedAt: now } : item
+    item.id === id ? { ...item, title, months, members, updatedAt: now } : item
   );
   writeLocalMeetings(updated);
 }
