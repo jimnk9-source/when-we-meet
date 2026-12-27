@@ -41,12 +41,17 @@ export function LoginScreen({ directory, onBack, onLoginSuccess }: LoginScreenPr
 
   const handleNameChange = (raw: string) => {
     setError(null);
+    const stripped = removeAllSpaces(raw);
+    const chars = Array.from(stripped);
     if (isComposingRef.current) {
-      setNameInput(raw);
+      if (chars.length > 3) {
+        setNameInput(chars.slice(0, 3).join(''));
+      } else {
+        setNameInput(raw);
+      }
       return;
     }
-    const stripped = removeAllSpaces(raw);
-    const trimmedToThree = Array.from(stripped).slice(0, 3).join('');
+    const trimmedToThree = chars.slice(0, 3).join('');
     if (trimmedToThree !== normalizedName) {
       resetAuthFields();
     }
@@ -159,13 +164,14 @@ export function LoginScreen({ directory, onBack, onLoginSuccess }: LoginScreenPr
               id="member-name"
               type="text"
               inputMode="text"
+              maxLength={3}
               autoComplete="off"
               autoFocus
               value={nameInput}
               onChange={(e) => handleNameChange(e.target.value)}
               onCompositionStart={handleCompositionStart}
               onCompositionEnd={(e) => handleCompositionEnd(e.currentTarget.value)}
-              placeholder="예: 홍길동"
+              placeholder="ex) 홍길동"
               className="h-14 w-full rounded-2xl border border-[#E2DED6] bg-white px-4 text-center text-[1.2rem] font-bold tracking-[0.25em] text-[#191918] outline-none transition placeholder:text-[1rem] placeholder:font-normal placeholder:tracking-normal placeholder:text-[#B5B0A8] focus:border-[#191918] focus:ring-2 focus:ring-[#191918]/10"
             />
           </div>

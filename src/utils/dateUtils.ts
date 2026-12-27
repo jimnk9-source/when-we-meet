@@ -90,6 +90,26 @@ export function formatConfirmedLabel(startDate: string, endDate: string): string
   return `${sm}월 ${sd}일 ~ ${em}월 ${ed}일 확정`;
 }
 
+export function addDaysToDateStr(dateStr: string, delta: number): string {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + delta));
+  const ny = dt.getUTCFullYear();
+  const nm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const nd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${ny}-${nm}-${nd}`;
+}
+
+export function getDatesBetween(a: string, b: string): string[] {
+  const [start, end] = a <= b ? [a, b] : [b, a];
+  const result: string[] = [];
+  let curr = start;
+  while (curr <= end) {
+    result.push(curr);
+    curr = addDaysToDateStr(curr, 1);
+  }
+  return result;
+}
+
 export interface CalendarCell {
   key: string;
   day: number | null;

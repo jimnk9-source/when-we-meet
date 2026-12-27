@@ -3,10 +3,8 @@ import { createPortal } from 'react-dom';
 import {
   CalendarCheck2,
   ChevronRight,
-  Clock,
   HelpCircle,
   LogOut,
-  MapPin,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -544,23 +542,17 @@ export function MeetingListScreen({
               </div>
 
               <div className="space-y-2.5 rounded-2xl border border-[#ECE8E1] bg-[#FAFAF8] p-3.5 text-[0.9rem]">
-                <div className="flex items-start gap-2.5">
-                  <Clock className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
-                  <div>
-                    <p className="text-[0.72rem] font-semibold text-[#8A867E]">시간</p>
-                    <p className="font-semibold text-[#191918]">
-                      {confirmedDetailMeeting.confirmedSchedule.time || '아직 정해지지 않았어요'}
-                    </p>
-                  </div>
+                <div>
+                  <p className="text-[0.72rem] font-semibold text-[#8A867E]">시간</p>
+                  <p className="font-semibold text-[#191918]">
+                    {confirmedDetailMeeting.confirmedSchedule.time || '아직 정해지지 않았어요'}
+                  </p>
                 </div>
-                <div className="flex items-start gap-2.5">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-[#16A34A]" />
-                  <div>
-                    <p className="text-[0.72rem] font-semibold text-[#8A867E]">장소</p>
-                    <p className="font-semibold text-[#191918]">
-                      {confirmedDetailMeeting.confirmedSchedule.place || '아직 정해지지 않았어요'}
-                    </p>
-                  </div>
+                <div>
+                  <p className="text-[0.72rem] font-semibold text-[#8A867E]">장소</p>
+                  <p className="font-semibold text-[#191918]">
+                    {confirmedDetailMeeting.confirmedSchedule.place || '아직 정해지지 않았어요'}
+                  </p>
                 </div>
               </div>
 

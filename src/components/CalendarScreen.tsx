@@ -5,11 +5,13 @@ import { ConfirmScheduleModal } from './ConfirmScheduleModal';
 import type { ConfirmedSchedule, Meeting, UserSession, YearMonth } from '../types/meeting';
 import {
   WEEKDAYS_KO,
+  addDaysToDateStr,
   formatConfirmedLabel,
   formatDateRangeKo,
   formatFullDateKo,
   formatMonthLabel,
   formatShortMonthLabel,
+  getDatesBetween,
   getMonthCalendarCells,
   getTodayDateStr,
   groupConsecutiveDates,
@@ -59,7 +61,115 @@ export function CalendarScreen({
   const [isDraggingSheet, setIsDraggingSheet] = useState(false);
   const dragStartYRef = useRef<number | null>(null);
   const dragStartTimeRef = useRef<number>(0);
+
+  // 날짜 길게 누르고 드래그 선택 상태
+  const longPressTimerRef = useRef<number | null>(null);
+  const dragSelectActiveRef = useRef(false);
+  const dragModeRef = useRef<'add' | 'remove'>('add');
+  const dragAnchorDateRef = useRef<string | null>(null);
+  const dragBaseSetRef = useRef<Set<string>>(new Set());
+  const dragStartPosRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressNextClickRef = useRef(false);
+  const selectedDatesRef = useRef<Set<string>>(selectedDates);
+  selectedDatesRef.current = selectedDates;
+
   const todayStr = getTodayDateStr();
+
+  const clearLongPressTimer = () => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    const handlePointerMove = (e: PointerEvent) => {
+      if (!dragSelectActiveRef.current) {
+        if (dragStartPosRef.current) {
+          const dx = e.clientX - dragStartPosRef.current.x;
+          const dy = e.clientY - dragStartPosRef.current.y;
+          if (Math.hypot(dx, dy) > 10) {
+            clearLongPressTimer();
+            dragStartPosRef.current = null;
+          }
+        }
+        return;
+      }
+
+      const anchor = dragAnchorDateRef.current;
+      if (!anchor) return;
+      const el = document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null;
+      const targetDate = el?.closest<HTMLElement>('[data-select-date]')?.dataset.selectDate;
+      if (!targetDate) return;
+
+      const range = getDatesBetween(anchor, targetDate);
+      const next = new Set(dragBaseSetRef.current);
+      if (dragModeRef.current === 'remove') {
+        for (const d of range) {
+          next.delete(d);
+        }
+      } else {
+        for (const d of range) {
+          next.add(d);
+        }
+      }
+      setSaveError(null);
+      setSelectedDates(next);
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      if (dragSelectActiveRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    const handlePointerEnd = () => {
+      clearLongPressTimer();
+      dragStartPosRef.current = null;
+      if (dragSelectActiveRef.current) {
+        dragSelectActiveRef.current = false;
+        dragAnchorDateRef.current = null;
+        suppressNextClickRef.current = true;
+      }
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+    return () => {
+      clearLongPressTimer();
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('touchmove', handleTouchMove);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+    };
+  }, []);
+
+  const handleDatePointerDown = (dateStr: string, e: ReactPointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    suppressNextClickRef.current = false;
+    dragStartPosRef.current = { x: e.clientX, y: e.clientY };
+    clearLongPressTimer();
+    longPressTimerRef.current = window.setTimeout(() => {
+      const mode: 'add' | 'remove' = selectedDatesRef.current.has(dateStr) ? 'remove' : 'add';
+      dragSelectActiveRef.current = true;
+      dragModeRef.current = mode;
+      dragAnchorDateRef.current = dateStr;
+      dragBaseSetRef.current = new Set(selectedDatesRef.current);
+      const next = new Set(selectedDatesRef.current);
+      if (mode === 'remove') {
+        next.delete(dateStr);
+      } else {
+        next.add(dateStr);
+      }
+      setSaveError(null);
+      setSelectedDates(next);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(12);
+      }
+    }, 220);
+  };
 
   const dismissDateSheetUI = () => {
     setSheetEntered(false);
@@ -321,7 +431,7 @@ export function CalendarScreen({
               <strong className="font-extrabold underline decoration-2 underline-offset-4">
                 가능한
               </strong>{' '}
-              날짜를 눌러 선택해주세요
+              날짜를 클릭하거나 길게 눌러 선택해 주세요.
             </p>
           </div>
         ) : (
@@ -482,17 +592,52 @@ export function CalendarScreen({
 
                     if (mode === 'select') {
                       const isSelected = selectedDates.has(dateStr);
+                      const prevDateStr = addDaysToDateStr(dateStr, -1);
+                      const nextDateStr = addDaysToDateStr(dateStr, 1);
+                      const connectLeft =
+                        isSelected &&
+                        cell.dayOfWeek > 0 &&
+                        cell.day > 1 &&
+                        selectedDates.has(prevDateStr);
+                      const daysInThisMonth = new Date(
+                        Number(ym.split('-')[0]),
+                        Number(ym.split('-')[1]),
+                        0
+                      ).getDate();
+                      const connectRight =
+                        isSelected &&
+                        cell.dayOfWeek < 6 &&
+                        cell.day < daysInThisMonth &&
+                        selectedDates.has(nextDateStr);
+
                       return (
-                        <div key={cell.key} className="flex h-12 items-center justify-center">
+                        <div key={cell.key} className="relative flex h-12 items-center justify-center">
+                          {isSelected && (
+                            <div
+                              aria-hidden="true"
+                              className={`pointer-events-none absolute top-1/2 h-10 -translate-y-1/2 bg-[#16A34A] shadow-[0_2px_8px_rgba(22,163,74,0.22)] ${
+                                connectLeft ? 'left-0' : 'left-1 rounded-l-full'
+                              } ${connectRight ? 'right-0' : 'right-1 rounded-r-full'}`}
+                            />
+                          )}
                           <button
                             type="button"
-                            onClick={() => toggleDate(dateStr)}
-                            className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-90 ${
+                            data-select-date={dateStr}
+                            onPointerDown={(e) => handleDatePointerDown(dateStr, e)}
+                            onContextMenu={(e) => e.preventDefault()}
+                            onClick={() => {
+                              if (suppressNextClickRef.current) {
+                                suppressNextClickRef.current = false;
+                                return;
+                              }
+                              toggleDate(dateStr);
+                            }}
+                            className={`relative z-10 flex h-10 w-full cursor-pointer select-none items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-95 ${
                               isSelected
-                                ? 'bg-[#FF5A36] font-bold text-white shadow-[0_2px_8px_rgba(255,90,54,0.3)]'
+                                ? 'font-bold text-white'
                                 : isToday
-                                  ? 'bg-[#FFF0EC] font-bold text-[#FF5A36] ring-1.5 ring-[#FF5A36]/50'
-                                  : `${defaultTextColor} hover:bg-[#F3F0EA]`
+                                  ? 'mx-auto w-10 bg-[#FFF0EC] font-bold text-[#FF5A36] ring-1.5 ring-[#FF5A36]/50'
+                                  : `mx-auto w-10 ${defaultTextColor} hover:bg-[#F3F0EA]`
                             }`}
                           >
                             {cell.day}

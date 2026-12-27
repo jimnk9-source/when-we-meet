@@ -4,7 +4,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { MainScreen } from './components/MainScreen';
 import { MeetingEditorModal } from './components/MeetingEditorModal';
 import { MeetingListScreen } from './components/MeetingListScreen';
-import { SettingsModal } from './components/SettingsModal';
+import { SettingsScreen } from './components/SettingsScreen';
 import { ALLOWED_MEMBERS } from './config/members';
 import {
   createMeeting,
@@ -34,7 +34,7 @@ import {
 } from './services/siteSettingsRepository';
 import type { Meeting, MeetingInput, UserSession } from './types/meeting';
 
-type Screen = 'main' | 'login' | 'meetings' | 'calendar';
+type Screen = 'main' | 'login' | 'meetings' | 'calendar' | 'settings';
 
 interface HistoryState {
   appScreen: Screen;
@@ -82,7 +82,6 @@ export default function App() {
 
   const [editorOpen, setEditorOpen] = useState(false);
   const [editingMeeting, setEditingMeeting] = useState<Meeting | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     setLoadingMeetings(true);
@@ -153,6 +152,9 @@ export default function App() {
         if (state?.appScreen === 'calendar' && state.meetingId) {
           setSelectedMeetingId(state.meetingId);
           setScreen('calendar');
+        } else if (state?.appScreen === 'settings') {
+          setSelectedMeetingId(null);
+          setScreen('settings');
         } else {
           setSelectedMeetingId(null);
           setScreen('meetings');
@@ -221,7 +223,7 @@ export default function App() {
 
   const handleBackToMeetings = () => {
     const state = window.history.state as HistoryState | null;
-    if (state?.appScreen === 'calendar') {
+    if (state?.appScreen === 'calendar' || state?.appScreen === 'settings') {
       window.history.back();
     } else {
       navigateTo('meetings', null, true);
@@ -286,7 +288,7 @@ export default function App() {
             onSaveNotice={saveNotice}
             onSubmitFeedback={(message) => submitFeedback(user.name, message)}
             onDeleteFeedback={deleteFeedback}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => navigateTo('settings')}
             onLogout={handleLogout}
           />
         )}
@@ -321,8 +323,17 @@ export default function App() {
             onSaveNotice={saveNotice}
             onSubmitFeedback={(message) => submitFeedback(user.name, message)}
             onDeleteFeedback={deleteFeedback}
-            onOpenSettings={() => setSettingsOpen(true)}
+            onOpenSettings={() => navigateTo('settings')}
             onLogout={handleLogout}
+          />
+        )}
+        {screen === 'settings' && user && (
+          <SettingsScreen
+            directory={directory}
+            siteSettings={siteSettings}
+            onBack={handleBackToMeetings}
+            onSaveDirectory={saveMemberDirectory}
+            onSaveSiteSettings={saveSiteSettings}
           />
         )}
       </div>
@@ -334,16 +345,6 @@ export default function App() {
         onClose={() => setEditorOpen(false)}
         onSave={handleSaveMeeting}
         onDelete={handleDeleteMeeting}
-      />
-
-      {/* 대표자 전용 설정 모달 (메인 화면, 로그인 가능한 사람 및 생일 관리) */}
-      <SettingsModal
-        isOpen={settingsOpen}
-        directory={directory}
-        siteSettings={siteSettings}
-        onClose={() => setSettingsOpen(false)}
-        onSaveDirectory={saveMemberDirectory}
-        onSaveSiteSettings={saveSiteSettings}
       />
     </div>
   );
