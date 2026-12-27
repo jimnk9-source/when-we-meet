@@ -429,9 +429,9 @@ export function CalendarScreen({
           <div className="px-1">
             <p className="text-[0.95rem] font-medium text-[#191918]">
               <strong className="font-extrabold underline decoration-2 underline-offset-4">
-                가능한
-              </strong>{' '}
-              날짜를 클릭하거나 길게 눌러 선택해 주세요.
+                가능한 날짜
+              </strong>
+              를 클릭하거나 길게 눌러 선택해 주세요.
             </p>
           </div>
         ) : (
