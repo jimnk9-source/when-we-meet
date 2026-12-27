@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowLeft, CalendarCheck2, CalendarCog, Check, Pencil, X } from 'lucide-react';
+import {
+  ArrowLeft,
+  CalendarCheck2,
+  CalendarCog,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Pencil,
+  X,
+} from 'lucide-react';
 import { ConfirmScheduleModal } from './ConfirmScheduleModal';
 import type { ConfirmedSchedule, Meeting, UserSession, YearMonth } from '../types/meeting';
 import {
@@ -73,7 +82,92 @@ export function CalendarScreen({
   const selectedDatesRef = useRef<Set<string>>(selectedDates);
   selectedDatesRef.current = selectedDates;
 
+  // 결과 보기 모드 가로 스와이프 캘린더용 (모바일 터치 + PC 마우스 드래그 지원)
+  const [resultMonthIdx, setResultMonthIdx] = useState(0);
+  const [carouselDragX, setCarouselDragX] = useState(0);
+  const [isDraggingCarousel, setIsDraggingCarousel] = useState(false);
+  const swipeStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const swipeAxisRef = useRef<'x' | 'y' | null>(null);
+  const suppressCarouselClickRef = useRef(false);
+
   const todayStr = getTodayDateStr();
+
+  // meeting 변경 또는 달 목록 축소 시 인덱스 보정
+  useEffect(() => {
+    setResultMonthIdx((prev) => (prev >= months.length ? 0 : prev));
+  }, [meeting.id, months.length]);
+
+  const scrollToResultMonth = (idx: number) => {
+    const clamped = Math.max(0, Math.min(months.length - 1, idx));
+    setCarouselDragX(0);
+    setIsDraggingCarousel(false);
+    setResultMonthIdx(clamped);
+  };
+
+  const handleCarouselPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (mode !== 'result' || months.length <= 1) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    suppressCarouselClickRef.current = false;
+    swipeStartRef.current = { x: e.clientX, y: e.clientY, time: Date.now() };
+    swipeAxisRef.current = null;
+  };
+
+  const handleCarouselPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    if (!start || mode !== 'result' || months.length <= 1) return;
+
+    const dx = e.clientX - start.x;
+    const dy = e.clientY - start.y;
+
+    if (!swipeAxisRef.current) {
+      if (Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx)) {
+        swipeAxisRef.current = 'y';
+        return;
+      }
+      if (Math.abs(dx) > 8 && Math.abs(dx) > Math.abs(dy)) {
+        swipeAxisRef.current = 'x';
+        setIsDraggingCarousel(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // ignore if capture unavailable
+        }
+      } else {
+        return;
+      }
+    }
+
+    if (swipeAxisRef.current !== 'x') return;
+
+    const atStart = resultMonthIdx === 0 && dx > 0;
+    const atEnd = resultMonthIdx === months.length - 1 && dx < 0;
+    setCarouselDragX(atStart || atEnd ? dx * 0.28 : dx);
+  };
+
+  const handleCarouselPointerEnd = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    const axis = swipeAxisRef.current;
+    swipeStartRef.current = null;
+    swipeAxisRef.current = null;
+
+    if (axis !== 'x' || !start) return;
+
+    const dx = e.clientX - start.x;
+    const elapsed = Math.max(1, Date.now() - start.time);
+    const velocity = dx / elapsed;
+
+    let nextIdx = resultMonthIdx;
+    if (dx < -55 || velocity < -0.35) {
+      nextIdx = Math.min(months.length - 1, resultMonthIdx + 1);
+    } else if (dx > 55 || velocity > 0.35) {
+      nextIdx = Math.max(0, resultMonthIdx - 1);
+    }
+
+    suppressCarouselClickRef.current = true;
+    setIsDraggingCarousel(false);
+    setCarouselDragX(0);
+    setResultMonthIdx(nextIdx);
+  };
 
   const clearLongPressTimer = () => {
     if (longPressTimerRef.current !== null) {
@@ -394,38 +488,57 @@ export function CalendarScreen({
         {/* 설정된 달이 2개 이상일 때 빠른 이동 탭 */}
         {months.length > 1 && (
           <div className="no-scrollbar flex gap-2 overflow-x-auto px-4 pb-3">
-            <button
-              type="button"
-              onClick={() => setActiveMonth('all')}
-              className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
-                activeMonth === 'all'
-                  ? 'bg-[#191918] text-white'
-                  : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
-              }`}
-            >
-              전체
-            </button>
-            {months.map((ym) => (
-              <button
-                key={ym}
-                type="button"
-                onClick={() => setActiveMonth(ym)}
-                className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
-                  activeMonth === ym
-                    ? 'bg-[#FF5A36] text-white'
-                    : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
-                }`}
-              >
-                {formatShortMonthLabel(ym)}
-              </button>
-            ))}
+            {mode === 'select' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setActiveMonth('all')}
+                  className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
+                    activeMonth === 'all'
+                      ? 'bg-[#191918] text-white'
+                      : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
+                  }`}
+                >
+                  전체
+                </button>
+                {months.map((ym) => (
+                  <button
+                    key={ym}
+                    type="button"
+                    onClick={() => setActiveMonth(ym)}
+                    className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
+                      activeMonth === ym
+                        ? 'bg-[#FF5A36] text-white'
+                        : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
+                    }`}
+                  >
+                    {formatShortMonthLabel(ym)}
+                  </button>
+                ))}
+              </>
+            ) : (
+              months.map((ym, idx) => (
+                <button
+                  key={ym}
+                  type="button"
+                  onClick={() => scrollToResultMonth(idx)}
+                  className={`shrink-0 cursor-pointer rounded-full px-3.5 py-1.5 text-[0.84rem] font-semibold transition ${
+                    resultMonthIdx === idx
+                      ? 'bg-[#FF5A36] text-white'
+                      : 'bg-[#F0EDE7] text-[#6B6963] hover:text-[#191918]'
+                  }`}
+                >
+                  {formatShortMonthLabel(ym)}
+                </button>
+              ))
+            )}
           </div>
         )}
       </header>
 
       <main className="flex flex-1 flex-col gap-4 p-4 pb-[max(6.25rem,env(safe-area-inset-bottom))]">
-        {/* 모드별 안내 / 참여 현황 카드 */}
-        {mode === 'select' ? (
+        {/* 선택 모드 안내 문구 */}
+        {mode === 'select' && (
           <div className="px-1">
             <p className="text-[0.95rem] font-medium text-[#191918]">
               <strong className="font-extrabold underline decoration-2 underline-offset-4">
@@ -434,7 +547,396 @@ export function CalendarScreen({
               를 클릭하거나 길게 눌러 선택해 주세요.
             </p>
           </div>
+        )}
+
+        {/* 대표자가 설정한 달의 캘린더 */}
+        {months.length === 0 ? (
+          <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-dashed border-[#DDD8CF] bg-white px-6 py-16 text-center">
+            <p className="text-[1rem] font-semibold text-[#191918]">
+              아직 설정된 달이 없어요
+            </p>
+            {user.isLeader && (
+              <button
+                type="button"
+                onClick={onEditMeeting}
+                className="mt-4 cursor-pointer rounded-xl bg-[#FF5A36] px-4 py-2.5 text-[0.9rem] font-semibold text-white"
+              >
+                달 설정하기
+              </button>
+            )}
+          </div>
+        ) : mode === 'result' ? (
+          <section className="overflow-hidden rounded-[24px] border border-[#E7E3DC] bg-white py-5 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
+            {/* 고정 상단: < 2027년 1월 > + 확정 배지 */}
+            {(() => {
+              const activeYm = months[resultMonthIdx] ?? months[0];
+              const activeCells = getMonthCalendarCells(activeYm);
+              const hasConfirmedInActive = confirmed
+                ? activeCells.some(
+                    (c) =>
+                      c.dateStr !== null &&
+                      c.dateStr >= confirmed.startDate &&
+                      c.dateStr <= confirmed.endDate
+                  )
+                : false;
+              return (
+                <div className="flex items-center justify-between gap-2 px-5 pb-4">
+                  <div className="flex items-center gap-0.5">
+                    {months.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={resultMonthIdx === 0}
+                        onClick={() => scrollToResultMonth(resultMonthIdx - 1)}
+                        aria-label="이전 달 보기"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#191918] transition hover:bg-[#F3F0EA] active:scale-90 disabled:cursor-default disabled:opacity-25 disabled:hover:bg-transparent"
+                      >
+                        <ChevronLeft className="h-4.5 w-4.5" />
+                      </button>
+                    )}
+                    <h3 className="text-[1.2rem] font-extrabold tracking-[-0.02em] text-[#191918]">
+                      {formatMonthLabel(activeYm)}
+                    </h3>
+                    {months.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={resultMonthIdx === months.length - 1}
+                        onClick={() => scrollToResultMonth(resultMonthIdx + 1)}
+                        aria-label="다음 달 보기"
+                        className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-[#191918] transition hover:bg-[#F3F0EA] active:scale-90 disabled:cursor-default disabled:opacity-25 disabled:hover:bg-transparent"
+                      >
+                        <ChevronRight className="h-4.5 w-4.5" />
+                      </button>
+                    )}
+                  </div>
+                  {confirmed && hasConfirmedInActive && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#86EFAC] bg-[#DCFCE7] px-2.5 py-0.5 text-[0.74rem] font-bold text-[#166534]">
+                      <CalendarCheck2 className="h-3 w-3" />
+                      {formatConfirmedLabel(confirmed.startDate, confirmed.endDate)}
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* 고정 요일 헤더 */}
+            <div className="grid grid-cols-7 px-3.5 pb-2 text-center">
+              {WEEKDAYS_KO.map((label, idx) => (
+                <div
+                  key={label}
+                  className={`text-[0.78rem] font-semibold ${
+                    idx === 0
+                      ? 'text-[#E5484D]'
+                      : idx === 6
+                        ? 'text-[#2F6FE4]'
+                        : 'text-[#8A867E]'
+                  }`}
+                >
+                  {label}
+                </div>
+              ))}
+            </div>
+
+            {/* 박스 안에서 좌우로 움직이는 날짜 그리드 */}
+            <div
+              onPointerDown={handleCarouselPointerDown}
+              onPointerMove={handleCarouselPointerMove}
+              onPointerUp={handleCarouselPointerEnd}
+              onPointerCancel={handleCarouselPointerEnd}
+              onClickCapture={(e) => {
+                if (suppressCarouselClickRef.current) {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  suppressCarouselClickRef.current = false;
+                }
+              }}
+              className={months.length > 1 ? 'touch-pan-y select-none overflow-hidden' : ''}
+            >
+              <div
+                style={
+                  months.length > 1
+                    ? {
+                        transform: `translate3d(calc(-${resultMonthIdx * 100}% + ${carouselDragX}px), 0, 0)`,
+                        transition: isDraggingCarousel
+                          ? 'none'
+                          : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)',
+                      }
+                    : undefined
+                }
+                className={months.length > 1 ? 'flex will-change-transform' : ''}
+              >
+                {months.map((ym) => {
+                  const cells = getMonthCalendarCells(ym);
+                  return (
+                    <div
+                      key={ym}
+                      className={`grid grid-cols-7 gap-y-1.5 px-3.5 text-center ${
+                        months.length > 1 ? 'w-full shrink-0' : ''
+                      }`}
+                    >
+                      {cells.map((cell) => {
+                        if (cell.day === null || cell.dateStr === null) {
+                          return <div key={cell.key} className="h-12" />;
+                        }
+                        const dateStr = cell.dateStr;
+                        const defaultTextColor =
+                          cell.dayOfWeek === 0
+                            ? 'text-[#E5484D]'
+                            : cell.dayOfWeek === 6
+                              ? 'text-[#2F6FE4]'
+                              : 'text-[#191918]';
+                        const isFocused = focusedDate === dateStr;
+
+                        if (filteredMemberDates) {
+                          const pickedByFriend = filteredMemberDates.has(dateStr);
+                          return (
+                            <div key={cell.key} className="flex h-12 items-center justify-center">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setFocusedDate((prev) => (prev === dateStr ? null : dateStr))
+                                }
+                                className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-90 ${
+                                  pickedByFriend
+                                    ? 'bg-[#FF5A36] font-bold text-white shadow-[0_2px_8px_rgba(255,90,54,0.28)]'
+                                    : `${defaultTextColor} opacity-45 hover:opacity-80`
+                                } ${isFocused ? 'ring-2 ring-[#191918]' : ''}`}
+                              >
+                                {cell.day}
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        const availableMembers = dateToMembers.get(dateStr) ?? [];
+                        const count = availableMembers.length;
+                        const isAllAvailable =
+                          respondedMembers.length > 0 && count === respondedMembers.length;
+                        const isConfirmed =
+                          confirmed !== null &&
+                          dateStr >= confirmed.startDate &&
+                          dateStr <= confirmed.endDate;
+                        const isConfirmedStart =
+                          isConfirmed && confirmed !== null && dateStr === confirmed.startDate;
+                        const isConfirmedEnd =
+                          isConfirmed && confirmed !== null && dateStr === confirmed.endDate;
+                        const isBandLeftCap =
+                          isConfirmedStart || cell.dayOfWeek === 0 || cell.day === 1;
+                        const isBandRightCap = isConfirmedEnd || cell.dayOfWeek === 6;
+
+                        return (
+                          <div
+                            key={cell.key}
+                            className="relative flex h-12 items-center justify-center"
+                          >
+                            {isConfirmed && (
+                              <div
+                                aria-hidden="true"
+                                className={`pointer-events-none absolute inset-x-0 top-1/2 h-11 -translate-y-1/2 bg-[#BBF7D0]/90 ${
+                                  isBandLeftCap
+                                    ? 'left-0.5 rounded-l-full border-l-2 border-[#16A34A]'
+                                    : ''
+                                } ${
+                                  isBandRightCap
+                                    ? 'right-0.5 rounded-r-full border-r-2 border-[#16A34A]'
+                                    : ''
+                                } border-y-2 border-[#16A34A]`}
+                              />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setFocusedDate((prev) => (prev === dateStr ? null : dateStr))
+                              }
+                              className={`relative z-10 flex h-10 w-10 cursor-pointer flex-col items-center justify-center rounded-2xl text-[0.92rem] leading-none font-semibold tabular-nums transition active:scale-90 ${
+                                isConfirmed
+                                  ? 'font-extrabold text-[#14532D]'
+                                  : isAllAvailable
+                                    ? 'bg-[#DCFCE7] font-bold text-[#166534]'
+                                    : count > 0
+                                      ? 'bg-[#F3F0EA] text-[#191918]'
+                                      : `${defaultTextColor} hover:bg-[#F8F6F2]`
+                              } ${isFocused ? 'ring-2 ring-[#191918]' : ''}`}
+                            >
+                              <span>{cell.day}</span>
+                              {count > 0 && !isConfirmed && (
+                                <span
+                                  className={`mt-0.5 text-[0.62rem] font-bold leading-none ${
+                                    isAllAvailable ? 'text-[#15803D]' : 'text-[#7A756C]'
+                                  }`}
+                                >
+                                  {count}명
+                                </span>
+                              )}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
         ) : (
+          <div className="flex flex-col gap-4">
+          {visibleMonths.map((ym) => {
+            const cells = getMonthCalendarCells(ym);
+            return (
+              <section
+                key={ym}
+                className="rounded-[24px] border border-[#E7E3DC] bg-white px-3.5 py-5 shadow-[0_2px_10px_rgba(25,25,24,0.03)]"
+              >
+                <div className="flex items-center justify-between gap-2 px-1.5 pb-4">
+                  <h3 className="text-[1.2rem] font-extrabold tracking-[-0.02em] text-[#191918]">
+                    {formatMonthLabel(ym)}
+                  </h3>
+                </div>
+
+                {/* 요일 헤더 */}
+                <div className="grid grid-cols-7 pb-2 text-center">
+                  {WEEKDAYS_KO.map((label, idx) => (
+                    <div
+                      key={label}
+                      className={`text-[0.78rem] font-semibold ${
+                        idx === 0
+                          ? 'text-[#E5484D]'
+                          : idx === 6
+                            ? 'text-[#2F6FE4]'
+                            : 'text-[#8A867E]'
+                      }`}
+                    >
+                      {label}
+                    </div>
+                  ))}
+                </div>
+
+                {/* 날짜 그리드 */}
+                <div className="grid grid-cols-7 gap-y-1.5 text-center">
+                  {cells.map((cell) => {
+                    if (cell.day === null || cell.dateStr === null) {
+                      return <div key={cell.key} className="h-12" />;
+                    }
+                    const dateStr = cell.dateStr;
+                    const isToday = dateStr === todayStr;
+                    const defaultTextColor =
+                      cell.dayOfWeek === 0
+                        ? 'text-[#E5484D]'
+                        : cell.dayOfWeek === 6
+                          ? 'text-[#2F6FE4]'
+                          : 'text-[#191918]';
+                    const isSelected = selectedDates.has(dateStr);
+                    const prevDateStr = addDaysToDateStr(dateStr, -1);
+                    const nextDateStr = addDaysToDateStr(dateStr, 1);
+                    const connectLeft =
+                      isSelected &&
+                      cell.dayOfWeek > 0 &&
+                      cell.day > 1 &&
+                      selectedDates.has(prevDateStr);
+                    const daysInThisMonth = new Date(
+                      Number(ym.split('-')[0]),
+                      Number(ym.split('-')[1]),
+                      0
+                    ).getDate();
+                    const connectRight =
+                      isSelected &&
+                      cell.dayOfWeek < 6 &&
+                      cell.day < daysInThisMonth &&
+                      selectedDates.has(nextDateStr);
+
+                    return (
+                      <div key={cell.key} className="relative flex h-12 items-center justify-center">
+                        {isSelected && (
+                          <div
+                            aria-hidden="true"
+                            className={`pointer-events-none absolute top-1/2 h-10 -translate-y-1/2 bg-[#16A34A] shadow-[0_2px_8px_rgba(22,163,74,0.22)] ${
+                              connectLeft ? 'left-0' : 'left-1 rounded-l-full'
+                            } ${connectRight ? 'right-0' : 'right-1 rounded-r-full'}`}
+                          />
+                        )}
+                        <button
+                          type="button"
+                          data-select-date={dateStr}
+                          onPointerDown={(e) => handleDatePointerDown(dateStr, e)}
+                          onContextMenu={(e) => e.preventDefault()}
+                          onClick={() => {
+                            if (suppressNextClickRef.current) {
+                              suppressNextClickRef.current = false;
+                              return;
+                            }
+                            toggleDate(dateStr);
+                          }}
+                          className={`relative z-10 flex h-10 w-full cursor-pointer select-none items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-95 ${
+                            isSelected
+                              ? 'font-bold text-white'
+                              : isToday
+                                ? 'mx-auto w-10 bg-[#FFF0EC] font-bold text-[#FF5A36] ring-1.5 ring-[#FF5A36]/50'
+                                : `mx-auto w-10 ${defaultTextColor} hover:bg-[#F3F0EA]`
+                          }`}
+                        >
+                          {cell.day}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            );
+          })}
+          </div>
+        )}
+
+        {/* 결과 보기 가로 스와이프 페이지 인디케이터 */}
+        {mode === 'result' && months.length > 1 && (
+          <div className="-mt-1.5 flex items-center justify-center gap-1.5" aria-label="달 페이지 표시">
+            {months.map((ym, idx) => (
+              <button
+                key={ym}
+                type="button"
+                aria-label={`${formatShortMonthLabel(ym)} 보기`}
+                onClick={() => scrollToResultMonth(idx)}
+                className={`h-1.5 cursor-pointer rounded-full transition-all ${
+                  resultMonthIdx === idx ? 'w-5 bg-[#FF5A36]' : 'w-1.5 bg-[#D8D3CA]'
+                }`}
+              />
+            ))}
+          </div>
+        )}
+
+        {/* 결과 보기: 모두 가능한 날 요약 (이름 필터 선택 시 숨김) */}
+        {mode === 'result' && !filterMember && (
+          <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
+            <div className="flex items-center justify-between">
+              <h4 className="text-[0.95rem] font-bold text-[#191918]">
+                모두 가능한 날
+              </h4>
+              {respondedMembers.length === 1 && (
+                <span className="text-[0.74rem] text-[#8A867E]">
+                  현재 1명 참여 기준
+                </span>
+              )}
+            </div>
+
+            {displayedRanges.length === 0 ? (
+              <p className="mt-2.5 text-[0.88rem] text-[#8A867E]">
+                아직 모두 가능한 날이 없어요. 날짜를 눌러 누가 가능한지 확인해보세요.
+              </p>
+            ) : (
+              <div className="mt-3 flex flex-wrap gap-2">
+                {displayedRanges.map((range) => (
+                  <span
+                    key={`${range.start}-${range.end}`}
+                    className="rounded-full bg-[#DCFCE7] px-3 py-1.5 text-[0.84rem] font-semibold text-[#166534]"
+                  >
+                    {formatDateRangeKo(range)}
+                  </span>
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* 결과 보기: 참여 현황 카드 (가장 아래) */}
+        {mode === 'result' && (
           <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
             <div className="flex items-center justify-between">
               <h3 className="text-[0.95rem] font-bold text-[#191918]">
@@ -510,279 +1012,6 @@ export function CalendarScreen({
                 </span>
               ))}
             </div>
-          </section>
-        )}
-
-        {/* 대표자가 설정한 달의 캘린더 */}
-        {visibleMonths.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center rounded-3xl border border-dashed border-[#DDD8CF] bg-white px-6 py-16 text-center">
-            <p className="text-[1rem] font-semibold text-[#191918]">
-              아직 설정된 달이 없어요
-            </p>
-            {user.isLeader && (
-              <button
-                type="button"
-                onClick={onEditMeeting}
-                className="mt-4 cursor-pointer rounded-xl bg-[#FF5A36] px-4 py-2.5 text-[0.9rem] font-semibold text-white"
-              >
-                달 설정하기
-              </button>
-            )}
-          </div>
-        ) : (
-          visibleMonths.map((ym) => {
-            const cells = getMonthCalendarCells(ym);
-            const firstConfirmedInMonth = confirmed
-              ? cells.find(
-                  (c) =>
-                    c.dateStr !== null &&
-                    c.dateStr >= confirmed.startDate &&
-                    c.dateStr <= confirmed.endDate
-                )?.dateStr ?? null
-              : null;
-            return (
-              <section
-                key={ym}
-                className="rounded-[24px] border border-[#E7E3DC] bg-white px-3.5 py-5 shadow-[0_2px_10px_rgba(25,25,24,0.03)]"
-              >
-                <div className="flex items-center justify-between gap-2 px-1.5 pb-4">
-                  <h3 className="text-[1.2rem] font-extrabold tracking-[-0.02em] text-[#191918]">
-                    {formatMonthLabel(ym)}
-                  </h3>
-                  {confirmed && firstConfirmedInMonth && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#86EFAC] bg-[#DCFCE7] px-2.5 py-0.5 text-[0.74rem] font-bold text-[#166534]">
-                      <CalendarCheck2 className="h-3 w-3" />
-                      {formatConfirmedLabel(confirmed.startDate, confirmed.endDate)}
-                    </span>
-                  )}
-                </div>
-
-                {/* 요일 헤더 */}
-                <div className="grid grid-cols-7 pb-2 text-center">
-                  {WEEKDAYS_KO.map((label, idx) => (
-                    <div
-                      key={label}
-                      className={`text-[0.78rem] font-semibold ${
-                        idx === 0
-                          ? 'text-[#E5484D]'
-                          : idx === 6
-                            ? 'text-[#2F6FE4]'
-                            : 'text-[#8A867E]'
-                      }`}
-                    >
-                      {label}
-                    </div>
-                  ))}
-                </div>
-
-                {/* 날짜 그리드 */}
-                <div className="grid grid-cols-7 gap-y-1.5 text-center">
-                  {cells.map((cell) => {
-                    if (cell.day === null || cell.dateStr === null) {
-                      return <div key={cell.key} className="h-12" />;
-                    }
-                    const dateStr = cell.dateStr;
-                    const isToday = dateStr === todayStr;
-                    const defaultTextColor =
-                      cell.dayOfWeek === 0
-                        ? 'text-[#E5484D]'
-                        : cell.dayOfWeek === 6
-                          ? 'text-[#2F6FE4]'
-                          : 'text-[#191918]';
-
-                    if (mode === 'select') {
-                      const isSelected = selectedDates.has(dateStr);
-                      const prevDateStr = addDaysToDateStr(dateStr, -1);
-                      const nextDateStr = addDaysToDateStr(dateStr, 1);
-                      const connectLeft =
-                        isSelected &&
-                        cell.dayOfWeek > 0 &&
-                        cell.day > 1 &&
-                        selectedDates.has(prevDateStr);
-                      const daysInThisMonth = new Date(
-                        Number(ym.split('-')[0]),
-                        Number(ym.split('-')[1]),
-                        0
-                      ).getDate();
-                      const connectRight =
-                        isSelected &&
-                        cell.dayOfWeek < 6 &&
-                        cell.day < daysInThisMonth &&
-                        selectedDates.has(nextDateStr);
-
-                      return (
-                        <div key={cell.key} className="relative flex h-12 items-center justify-center">
-                          {isSelected && (
-                            <div
-                              aria-hidden="true"
-                              className={`pointer-events-none absolute top-1/2 h-10 -translate-y-1/2 bg-[#16A34A] shadow-[0_2px_8px_rgba(22,163,74,0.22)] ${
-                                connectLeft ? 'left-0' : 'left-1 rounded-l-full'
-                              } ${connectRight ? 'right-0' : 'right-1 rounded-r-full'}`}
-                            />
-                          )}
-                          <button
-                            type="button"
-                            data-select-date={dateStr}
-                            onPointerDown={(e) => handleDatePointerDown(dateStr, e)}
-                            onContextMenu={(e) => e.preventDefault()}
-                            onClick={() => {
-                              if (suppressNextClickRef.current) {
-                                suppressNextClickRef.current = false;
-                                return;
-                              }
-                              toggleDate(dateStr);
-                            }}
-                            className={`relative z-10 flex h-10 w-full cursor-pointer select-none items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-95 ${
-                              isSelected
-                                ? 'font-bold text-white'
-                                : isToday
-                                  ? 'mx-auto w-10 bg-[#FFF0EC] font-bold text-[#FF5A36] ring-1.5 ring-[#FF5A36]/50'
-                                  : `mx-auto w-10 ${defaultTextColor} hover:bg-[#F3F0EA]`
-                            }`}
-                          >
-                            {cell.day}
-                          </button>
-                        </div>
-                      );
-                    }
-
-                    // 결과 보기 모드
-                    const isFocused = focusedDate === dateStr;
-
-                    if (filteredMemberDates) {
-                      const pickedByFriend = filteredMemberDates.has(dateStr);
-                      return (
-                        <div key={cell.key} className="flex h-12 items-center justify-center">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setFocusedDate((prev) => (prev === dateStr ? null : dateStr))
-                            }
-                            className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-[0.94rem] font-semibold tabular-nums transition active:scale-90 ${
-                              pickedByFriend
-                                ? 'bg-[#FF5A36] font-bold text-white shadow-[0_2px_8px_rgba(255,90,54,0.28)]'
-                                : `${defaultTextColor} opacity-45 hover:opacity-80`
-                            } ${isFocused ? 'ring-2 ring-[#191918]' : ''}`}
-                          >
-                            {cell.day}
-                          </button>
-                        </div>
-                      );
-                    }
-
-                    const availableMembers = dateToMembers.get(dateStr) ?? [];
-                    const count = availableMembers.length;
-                    const isAllAvailable =
-                      respondedMembers.length > 0 && count === respondedMembers.length;
-                    const isConfirmed =
-                      confirmed !== null &&
-                      dateStr >= confirmed.startDate &&
-                      dateStr <= confirmed.endDate;
-                    const isConfirmedStart =
-                      isConfirmed && confirmed !== null && dateStr === confirmed.startDate;
-                    const isConfirmedEnd =
-                      isConfirmed && confirmed !== null && dateStr === confirmed.endDate;
-                    const isBandLeftCap = isConfirmedStart || cell.dayOfWeek === 0 || cell.day === 1;
-                    const isBandRightCap = isConfirmedEnd || cell.dayOfWeek === 6;
-
-                    return (
-                      <div key={cell.key} className="relative flex h-12 items-center justify-center">
-                        {isConfirmed && (
-                          <div
-                            aria-hidden="true"
-                            className={`pointer-events-none absolute inset-x-0 top-1/2 h-11 -translate-y-1/2 bg-[#BBF7D0]/90 ${
-                              isBandLeftCap ? 'left-0.5 rounded-l-full border-l-2 border-[#16A34A]' : ''
-                            } ${
-                              isBandRightCap ? 'right-0.5 rounded-r-full border-r-2 border-[#16A34A]' : ''
-                            } border-y-2 border-[#16A34A]`}
-                          />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setFocusedDate((prev) => (prev === dateStr ? null : dateStr))
-                          }
-                          className={`relative z-10 flex h-10 w-10 cursor-pointer flex-col items-center justify-center rounded-2xl text-[0.92rem] leading-none font-semibold tabular-nums transition active:scale-90 ${
-                            isConfirmed
-                              ? 'font-extrabold text-[#14532D]'
-                              : isAllAvailable
-                                ? 'bg-[#DCFCE7] font-bold text-[#166534]'
-                                : count > 0
-                                  ? 'bg-[#F3F0EA] text-[#191918]'
-                                  : `${defaultTextColor} hover:bg-[#F8F6F2]`
-                          } ${isFocused ? 'ring-2 ring-[#191918]' : ''}`}
-                        >
-                          <span>{cell.day}</span>
-                          {count > 0 && (
-                            <span
-                              className={`mt-0.5 text-[0.62rem] font-bold leading-none ${
-                                isConfirmed
-                                  ? 'text-[#14532D]'
-                                  : isAllAvailable
-                                    ? 'text-[#15803D]'
-                                    : 'text-[#7A756C]'
-                              }`}
-                            >
-                              {count}명
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
-            );
-          })
-        )}
-
-        {/* 결과 보기: 모두 가능한 날 / 선택한 친구가 가능한 날 요약 */}
-        {mode === 'result' && (
-          <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
-            <div className="flex items-center justify-between">
-              <h4 className="text-[0.95rem] font-bold text-[#191918]">
-                {filterMember ? `${filterMember}님이 가능한 날` : '모두 가능한 날'}
-              </h4>
-              {!filterMember && respondedMembers.length === 1 && (
-                <span className="text-[0.74rem] text-[#8A867E]">
-                  현재 1명 참여 기준
-                </span>
-              )}
-            </div>
-
-            {displayedRanges.length === 0 ? (
-              <p className="mt-2.5 text-[0.88rem] text-[#8A867E]">
-                {filterMember
-                  ? `${filterMember}님이 선택한 날짜가 없어요.`
-                  : '아직 모두 가능한 날이 없어요. 날짜를 눌러 누가 가능한지 확인해보세요.'}
-              </p>
-            ) : (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {displayedRanges.map((range) => {
-                  const isActive =
-                    focusedDate !== null &&
-                    focusedDate >= range.start &&
-                    focusedDate <= range.end;
-                  return (
-                    <button
-                      key={`${range.start}-${range.end}`}
-                      type="button"
-                      onClick={() => {
-                        setSheetDragY(0);
-                        setFocusedDate(range.start);
-                      }}
-                      className={`cursor-pointer rounded-full px-3 py-1.5 text-[0.84rem] font-semibold transition active:scale-95 ${
-                        filterMember
-                          ? 'bg-[#FFF0EC] text-[#D64424]'
-                          : 'bg-[#DCFCE7] text-[#166534]'
-                      } ${isActive ? 'ring-2 ring-[#191918]/30' : ''}`}
-                    >
-                      {formatDateRangeKo(range)}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
           </section>
         )}
 
