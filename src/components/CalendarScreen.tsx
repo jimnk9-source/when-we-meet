@@ -606,7 +606,7 @@ export function CalendarScreen({
           </div>
         ) : mode === 'result' ? (
           <section className="overflow-hidden rounded-[24px] border border-[#E7E3DC] bg-white py-5 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
-            {/* 고정 상단: < 2027년 1월 > + 확정 배지 */}
+            {/* 고정 상단: < 2027년 1월 > + 예정 배지 */}
             {(() => {
               const activeYm = months[resultMonthIdx] ?? months[0];
               const activeCells = getMonthCalendarCells(activeYm);
@@ -1060,7 +1060,7 @@ export function CalendarScreen({
                     }`}
                   >
                     <CalendarCheck2 className="h-3 w-3" />
-                    {confirmed ? '확정 수정' : '일정 확정'}
+                    {confirmed ? '예정 수정' : '일정 예정'}
                   </button>
                 )}
                 {filterMember ? (
@@ -1243,7 +1243,7 @@ export function CalendarScreen({
                   </div>
                 )}
 
-                {user.isLeader && (
+                {user.isLeader && !confirmed && (
                   <button
                     type="button"
                     onClick={() => {
@@ -1255,7 +1255,7 @@ export function CalendarScreen({
                     className="flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl border border-[#86EFAC] bg-[#DCFCE7] text-[0.9rem] font-bold text-[#166534] transition hover:bg-[#BBF7D0] active:scale-[0.98]"
                   >
                     <CalendarCheck2 className="h-4 w-4" />
-                    {confirmed ? '이 날짜로 확정 변경' : '이 날짜로 일정 확정'}
+                    이 날짜로 일정 예정
                   </button>
                 )}
               </div>
@@ -1264,7 +1264,7 @@ export function CalendarScreen({
           document.body
         )}
 
-      {/* 대표자 전용 일정 확정/수정 모달 */}
+      {/* 대표자 전용 일정 예정/수정 모달 */}
       <ConfirmScheduleModal
         isOpen={confirmModalOpen}
         initialSchedule={confirmed}

@@ -73,7 +73,7 @@ export function ConfirmScheduleModal({
       await onSave(null);
       closeWithHistory();
     } catch {
-      setError('확정 취소 중 문제가 발생했어요.');
+      setError('예정 취소 중 문제가 발생했어요.');
       setSaving(false);
     }
   };
@@ -90,7 +90,7 @@ export function ConfirmScheduleModal({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="일정 확정 설정"
+        aria-label="일정 예정 설정"
         className="animate-sheet-up max-h-[88svh] w-full max-w-[430px] overflow-y-auto rounded-t-[28px] bg-[#FAFAF8] px-5 pt-5 pb-[max(1.5rem,env(safe-area-inset-bottom))]"
         onClick={(e) => e.stopPropagation()}
       >
@@ -98,7 +98,7 @@ export function ConfirmScheduleModal({
           <div className="flex items-center gap-2">
             <CalendarCheck2 className="h-5 w-5 text-[#16A34A]" />
             <h3 className="text-[1.15rem] font-bold tracking-[-0.02em] text-[#191918]">
-              {initialSchedule ? '확정 일정 수정' : '일정 확정하기'}
+              {initialSchedule ? '예정 일정 수정' : '일정 예정하기'}
             </h3>
           </div>
           <button
@@ -215,7 +215,7 @@ export function ConfirmScheduleModal({
               disabled={saving}
               className="h-12 w-full cursor-pointer rounded-2xl bg-[#16A34A] text-[0.98rem] font-bold text-white shadow-[0_6px_18px_rgba(22,163,74,0.22)] transition hover:bg-[#15803D] active:scale-[0.98] disabled:opacity-60"
             >
-              {saving ? '저장 중...' : '확정 저장'}
+              {saving ? '저장 중...' : '예정 저장'}
             </button>
 
             {initialSchedule && (
@@ -226,7 +226,7 @@ export function ConfirmScheduleModal({
                 className="flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-2xl bg-[#F2EFEA] text-[0.88rem] font-semibold text-[#E5484D] transition hover:bg-[#FDECEC] disabled:opacity-60"
               >
                 <Trash2 className="h-4 w-4" />
-                확정 취소
+                예정 취소
               </button>
             )}
           </div>

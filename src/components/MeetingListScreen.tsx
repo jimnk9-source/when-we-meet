@@ -503,7 +503,7 @@ export function MeetingListScreen({
           document.body
         )}
 
-      {/* 확정 일정 상세 팝업 (어디서 몇 시에 모일지) */}
+      {/* 예정 일정 상세 팝업 (어디서 몇 시에 모일지) */}
       {confirmedDetailMeeting &&
         confirmedDetailMeeting.confirmedSchedule &&
         createPortal(
@@ -514,7 +514,7 @@ export function MeetingListScreen({
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="확정 일정 상세"
+              aria-label="예정 일정 상세"
               className="animate-screen-in w-full max-w-[340px] rounded-[24px] bg-white p-5 shadow-[0_12px_36px_rgba(25,25,24,0.18)]"
               onClick={(e) => e.stopPropagation()}
             >
@@ -561,7 +561,13 @@ export function MeetingListScreen({
                   type="button"
                   onClick={() => {
                     const id = confirmedDetailMeeting.id;
-                    closeConfirmedDetailWithHistory();
+                    if (window.history.state?.confirmedDetailOpen) {
+                      const nextState = { ...window.history.state };
+                      delete nextState.confirmedDetailOpen;
+                      nextState.confirmModalOpen = true;
+                      window.history.replaceState(nextState, '');
+                    }
+                    setConfirmedDetailId(null);
                     setConfirmEditMeetingId(id);
                   }}
                   className="mt-4 flex h-11 w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#191918] text-[0.9rem] font-semibold text-white transition hover:bg-[#2c2c2a] active:scale-[0.98]"
@@ -575,7 +581,7 @@ export function MeetingListScreen({
           document.body
         )}
 
-      {/* 대표자 전용 확정 일정 수정 모달 */}
+      {/* 대표자 전용 예정 일정 수정 모달 */}
       <ConfirmScheduleModal
         isOpen={confirmEditMeeting !== null}
         initialSchedule={confirmEditMeeting?.confirmedSchedule ?? null}
