@@ -5,6 +5,7 @@ import {
   CalendarCheck2,
   CalendarCog,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Pencil,
@@ -62,6 +63,9 @@ export function CalendarScreen({
   const [saveError, setSaveError] = useState<string | null>(null);
   const [focusedDate, setFocusedDate] = useState<string | null>(null);
   const [filterMember, setFilterMember] = useState<string | null>(null);
+  const [minMemberFilter, setMinMemberFilter] = useState<'all' | 6 | 5 | 4>('all');
+  const [minFilterMenuOpen, setMinFilterMenuOpen] = useState(false);
+  const minFilterMenuRef = useRef<HTMLDivElement | null>(null);
   const [confirmModalOpen, setConfirmModalOpen] = useState(false);
   const [confirmDefaultDate, setConfirmDefaultDate] = useState<string | null>(null);
   const confirmed = meeting.confirmedSchedule ?? null;
@@ -390,16 +394,35 @@ export function CalendarScreen({
     return new Set(raw.filter((d) => allowedDateSet.has(d.slice(0, 7) as YearMonth)));
   }, [filterMember, meeting.availability, allowedDateSet]);
 
+  // 드롭다운 바깥 클릭 시 닫기
+  useEffect(() => {
+    if (!minFilterMenuOpen) return;
+    const handlePointerDown = (e: PointerEvent) => {
+      if (minFilterMenuRef.current && !minFilterMenuRef.current.contains(e.target as Node)) {
+        setMinFilterMenuOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handlePointerDown);
+    return () => window.removeEventListener('pointerdown', handlePointerDown);
+  }, [minFilterMenuOpen]);
+
+  const effectiveMinCount =
+    minMemberFilter === 'all' ? respondedMembers.length : minMemberFilter;
+
   const allAvailableDates = useMemo(() => {
     if (respondedMembers.length === 0) return [];
     const list: string[] = [];
     for (const [dateStr, members] of dateToMembers.entries()) {
-      if (members.length === respondedMembers.length) {
+      if (minMemberFilter === 'all') {
+        if (members.length === respondedMembers.length) {
+          list.push(dateStr);
+        }
+      } else if (members.length >= minMemberFilter) {
         list.push(dateStr);
       }
     }
     return list.sort();
-  }, [dateToMembers, respondedMembers.length]);
+  }, [dateToMembers, respondedMembers.length, minMemberFilter]);
 
   const displayedRanges = useMemo(() => {
     if (filteredMemberDates) {
@@ -691,7 +714,10 @@ export function CalendarScreen({
                         const availableMembers = dateToMembers.get(dateStr) ?? [];
                         const count = availableMembers.length;
                         const isAllAvailable =
-                          respondedMembers.length > 0 && count === respondedMembers.length;
+                          respondedMembers.length > 0 &&
+                          (minMemberFilter === 'all'
+                            ? count === effectiveMinCount
+                            : count >= effectiveMinCount);
                         const isConfirmed =
                           confirmed !== null &&
                           dateStr >= confirmed.startDate &&
@@ -883,14 +909,71 @@ export function CalendarScreen({
           </div>
         )}
 
-        {/* 결과 보기: 모두 가능한 날 요약 (이름 필터 선택 시 숨김) */}
+        {/* 결과 보기: 모두 / N명 이상 가능한 날 요약 (이름 필터 선택 시 숨김) */}
         {mode === 'result' && !filterMember && (
           <section className="rounded-[22px] border border-[#E7E3DC] bg-white p-4 shadow-[0_2px_10px_rgba(25,25,24,0.03)]">
             <div className="flex items-center justify-between">
-              <h4 className="text-[0.95rem] font-bold text-[#191918]">
-                모두 가능한 날
-              </h4>
-              {respondedMembers.length === 1 && (
+              <div ref={minFilterMenuRef} className="relative">
+                <button
+                  type="button"
+                  onClick={() => setMinFilterMenuOpen((prev) => !prev)}
+                  aria-haspopup="listbox"
+                  aria-expanded={minFilterMenuOpen}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-1 py-0.5 text-[0.95rem] font-bold text-[#191918] transition hover:bg-[#F3F0EA] active:scale-[0.98]"
+                >
+                  <span>
+                    {minMemberFilter === 'all'
+                      ? '모두 가능한 날'
+                      : `${minMemberFilter}명 이상 가능한 날`}
+                  </span>
+                  <ChevronDown
+                    className={`h-4.5 w-4.5 text-[#6B6963] transition-transform ${
+                      minFilterMenuOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {minFilterMenuOpen && (
+                  <div
+                    role="listbox"
+                    aria-label="가능 인원 필터"
+                    className="animate-screen-in absolute top-full left-0 z-30 mt-1.5 min-w-[120px] overflow-hidden rounded-2xl border border-[#E7E3DC] bg-white py-1 shadow-[0_10px_28px_rgba(25,25,24,0.14)]"
+                  >
+                    {(
+                      [
+                        { value: 'all', label: '모두' },
+                        { value: 6, label: '6명' },
+                        { value: 5, label: '5명' },
+                        { value: 4, label: '4명' },
+                      ] as const
+                    ).map((opt) => {
+                      const selected = minMemberFilter === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            setMinMemberFilter(opt.value);
+                            setMinFilterMenuOpen(false);
+                          }}
+                          className={`flex w-full cursor-pointer items-center justify-between px-3.5 py-2 text-left text-[0.88rem] font-semibold transition ${
+                            selected
+                              ? 'bg-[#DCFCE7] text-[#166534]'
+                              : 'text-[#191918] hover:bg-[#F5F3EE]'
+                          }`}
+                        >
+                          <span>{opt.label}</span>
+                          {selected && <Check className="h-3.5 w-3.5 stroke-[2.5]" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {minMemberFilter === 'all' && respondedMembers.length === 1 && (
                 <span className="text-[0.74rem] text-[#8A867E]">
                   현재 1명 참여 기준
                 </span>
@@ -899,7 +982,9 @@ export function CalendarScreen({
 
             {displayedRanges.length === 0 ? (
               <p className="mt-2.5 text-[0.88rem] text-[#8A867E]">
-                아직 모두 가능한 날이 없어요. 날짜를 눌러 누가 가능한지 확인해보세요.
+                {minMemberFilter === 'all'
+                  ? '아직 모두 가능한 날이 없어요. 날짜를 눌러 누가 가능한지 확인해보세요.'
+                  : `${minMemberFilter}명 이상 가능한 날이 아직 없어요.`}
               </p>
             ) : (
               <div className="mt-3 flex flex-wrap gap-2">
@@ -955,7 +1040,7 @@ export function CalendarScreen({
                 ) : (
                   <span className="inline-flex items-center gap-1.5 text-[0.76rem] font-medium text-[#166534]">
                     <span className="h-2.5 w-2.5 rounded-full bg-[#DCFCE7] ring-1 ring-[#86EFAC]" />
-                    모두 가능
+                    {minMemberFilter === 'all' ? '모두 가능' : `${minMemberFilter}명 이상`}
                   </span>
                 )}
               </div>
